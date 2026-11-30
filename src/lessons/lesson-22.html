@@ -48,7 +48,7 @@
         </div>
         <div class="step"><div class="step-title">Step 3：一次工具调用其实是两次模型往返</div>
           <table><tr><th>工具调用次数</th><th>模型往返次数</th><th>说明</th></tr><tr><td>1</td><td><strong>2</strong></td><td>第 1 次决定调用，第 2 次读结果继续</td></tr><tr><td>3</td><td><strong>6</strong></td><td>每次调用都多一次往返</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：调用 3 次工具，模型至少要跑 <strong>6 次</strong>往返（2 × 3）。<strong>这就是「调用」的真实成本结构：模型输出参数是一次，读到结果再继续是另一次</strong>，延迟与 token 都按这个倍数放大。</div>
+          <div class="step-desc" style="margin-top:4px;">算术：<strong>串行</strong>调用 3 次工具，模型至少要跑 <strong>6 次</strong>往返（2 × 3）；若 3 个工具并行（见第 5 张卡片），只需 2 次往返。<strong>这就是「调用」的真实成本结构：模型输出参数是一次，读到结果再继续是另一次</strong>，延迟与 token 都按这个倍数放大。</div>
         </div>
       </div>
       <div class="highlight-box"><div class="label">🎯 关键认知</div><p>工具调用<strong>不是模型在跑代码</strong>，而是一条四步协议：<strong>定义 → 意图 → 执行 → 回填</strong>。理解这一点，后面所有工程问题都会变清楚：为什么要 schema（约束「意图」的格式）、为什么要重试（「执行」会失败）、为什么要挑工具与压结果（后两张卡片）、以及为什么接入方式需要一套统一协议（这正是下一课要单独讲的 MCP）。</p></div>

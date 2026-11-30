@@ -2,7 +2,7 @@
 /**
  * content_verify.js — 内容层质量门（零依赖，纯 Node，不需要 Playwright）
  *
- * 分工（见 .trae/rules/30-dev-rules.md）：
+ * 分工（见 .hermes/rules/30-dev-rules.md）：
  *   content_verify.js  管「写得对不对」——组件齐不齐、绑定对不对、门禁数字够不够
  *   verify.js          管「渲染对不对」——布局、对比度、响应式、运行时 Console 错误
  *
@@ -185,6 +185,12 @@ const TERM_RE = /\b(self-attention|cross-attention|attention|query|keys?|values?
 // 「五个变体（IPO/KTO/CPO/ORPO/SimPO）」这类合法枚举误判成术语串。
 const POST_TRAIN_TERM_RE = /\b(sft|rlhf|dpo|grpo|ppo|rlvr|kl|orm|prm|rlaif|reinforce|rloo|gspo|ipo|kto|orpo|simpo|cpo|best-of-n|sppo|self-rewarding|self-play|constitutional ai|vapo|dr\.grpo|cot|bradley-terry|goodhart|reward model|reward hacking|overoptimization|leave-one-out|critic|actor|baseline)\b/gi;
 
+// Agent 工程范式术语（仅 B-4 用）：TERM_RE 只覆盖 Transformer 注意力系、POST_TRAIN_TERM_RE 只覆盖
+// 后训练范式。第 44–48 课「Agent 工程范式」的 roadmap 节点使用 harness / subagent / hooks / skill
+// 等术语，两者都匹配不上，导致 B-4「节点未含技术术语」稳定误报。故单列一张表供 B-4 识别节点主题，
+// 但**不进 TERM_RE**——否则 B-3「单句术语 ≤3」会把「rule / skill / mcp」这类合法并列误判成术语串。
+const AGENT_TERM_RE = /\b(harness|subagents?|hooks?|checkpoints?|guardrails?|runtime|handoffs?|sessions?|skills?|rules?|mcp|a2a|agents?|llms?|state machine|event loop|workflows?|graphs?|context window|agent card|agent skills)\b/gi;
+
 function checkRoadmapChain(html, label) {
   const texts = [...html.matchAll(/class="rn-text"[^>]*>([\s\S]*?)<\/span>/g)]
     .map((m) => stripTags(m[1]).replace(/\s+/g, ' ').trim());
@@ -230,7 +236,7 @@ function checkRoadmapChain(html, label) {
     const miss = [];
     for (let i = 0; i < Math.min(texts.length, cards.length); i++) {
       const nodeTerms = new Set(
-        [...(texts[i].match(TERM_RE) || []), ...(texts[i].match(POST_TRAIN_TERM_RE) || [])]
+        [...(texts[i].match(TERM_RE) || []), ...(texts[i].match(POST_TRAIN_TERM_RE) || []), ...(texts[i].match(AGENT_TERM_RE) || [])]
           .map((x) => x.toLowerCase()));
       if (nodeTerms.size === 0) { miss.push(`节点${i + 1} 未含技术术语`); continue; }
       const cardText = stripTags(cards[i].html).toLowerCase();

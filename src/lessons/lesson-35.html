@@ -15,9 +15,9 @@
       <div class="roadmap-flow">
         <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">一个"决策"任务（选答案 / 打勾 / 打分）的本质，是输出<strong>每个选项的得分</strong>，而不是写一段关于答案的文字——<strong>这就要求</strong>先看清：自回归 LLM 逐 <b>token</b> 做选择时，实际在"写一句话"，而不是"选一个答案"。<b class="rn-key">决策要的是分数，不是文字</b>。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">既然「<b>决策要的是分数，不是文字</b>」，<strong>那么</strong>用"写句子"去选一个答案就要付出多余代价——<strong>这就要求</strong>算清这笔账：生成 N 个 token 就是 N 次前向，而决策模型一次前向就够了。<b class="rn-key">生成比选择贵一个量级</b>。</span></div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">既然「<b>决策要的是分数，不是文字</b>」，<strong>那么</strong>用"写句子"去选一个答案就要付出多余代价——<strong>这就要求</strong>算清这笔账：生成 N 个 token 就是 N 次前向，而决策模型一次前向就够了。<b class="rn-key">生成比选择贵，而且写得越长越贵</b>。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">既然「<b>生成比选择贵一个量级</b>」，<strong>而且</strong>"写"还会跑偏——<strong>这就要求</strong>正视自回归的格式漂移：它逐 <b>token</b> 生成时可能编造不存在的选项、输出格式五花八门、还得事后解析。<b class="rn-key">写出来的话会跑偏</b>。</span></div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">既然「<b>生成比选择贵，而且写得越长越贵</b>」，<strong>而且</strong>"写"还会跑偏——<strong>这就要求</strong>正视自回归的格式漂移：它逐 <b>token</b> 生成时可能编造不存在的选项、输出格式五花八门、还得事后解析。<b class="rn-key">写出来的话会跑偏</b>。</span></div>
         <div class="roadmap-arrow">↓</div>
         <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">既然「<b>写出来的话会跑偏</b>」，<strong>那么</strong>即便写对了，隐式的"信心"也不可信、换个选项顺序答案还会变——<strong>这就要求</strong>区分"生成出来的话"和"真实的 <b>token</b> 级概率判断"。<b class="rn-key">话对≠信心对</b>。</span></div>
         <div class="roadmap-arrow">↓</div>
@@ -47,7 +47,7 @@
           <div class="step-desc" style="margin-top:4px;">算术：<strong>3 token = 3 次前向，50 token = 50 次前向</strong>——决策任务要的"一个选择"，被自回归放大成了 1 到 50 个 token 的文本，每一个 token 都是一次前向计算。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>任务要的是一个<strong>选择</strong>（挑出 B），模型却只能<strong>生成</strong>（写一段话）。<strong>没有"直接选"这条路</strong>，所以它只能把选择"翻译"成文字，再让下游从文字里把答案"挖"出来。</p></div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>任务要的是一个<strong>选择</strong>（挑出 B），模型的原生输出却是<strong>一段文字</strong>。<strong>它没有为"选项"专门设计的输出头</strong>——最省的做法是读各选项 token（如 "B"）的词表概率直接比较（likelihood 打分），但要给出有序、可解释的决策，仍得把选择"翻译"成文字或结构化字段，再让下游把答案"挖"出来。</p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','35-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','35-1')">🤔 你可能还想问</button></div>
       <div id="tab-ai-35-1" class="llm-section"><button class="llm-btn" onclick="startChat('35-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="35-1"><div class="chat-toolbar"><button onclick="copyChat('35-1')">📋 复制对话</button><button onclick="clearChat('35-1')">🗑 清空</button><button onclick="stopLLM('35-1')" id="stop-btn-35-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('35-1')" id="regenerate-btn-35-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="35-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对"选 vs 写"有疑问？比如「为什么模型不能直接选」「所有任务都要写吗」？<br><br>我会用具体数字回答你——模型到底是怎么"写"出答案的。</div></div><div class="chat-input-row"><textarea data-input="35-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('35-1')}" rows="1" placeholder="例如：模型为什么不直接输出B？"></textarea><button onclick="sendLLM('35-1')">发送</button></div></div></div>
       <div id="tab-qna-35-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('35-1')">🔄 换一批</button></div><div class="qna-list" data-qna="35-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
@@ -59,12 +59,12 @@
     <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">选一个答案，为什么要付出一整段话的计算代价？</div><div class="card-q-hint">提示：把"写一个字"看成"算一次"。写 30 个字的答案，和只输出一个概率，各自要"算"多少次？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
       <div class="card-bg"><div class="bg-label">知识背景</div>自回归生成的成本与输出长度成正比：每多生成一个 token，就多一次完整的前向计算。而决策模型（decision model）的诉求恰恰相反——Drex 家族（Nace AI，2026）报告其最大模型 <strong>Drex Max</strong> 单次决策约 <strong>183 毫秒</strong>，因为它是"一次前向直接输出每个选项的概率"，没有逐 token 生成的循环。</div>
-      <div class="content-section"><p>上一张卡片看到：选择被翻译成了文字。这一张问：<strong>这笔翻译费是多少？</strong></p><p><strong>因为</strong>自回归的每一步生成都是一次完整前向（forward，即把输入从头到尾过一遍网络），生成 30 个 token 就是 30 次前向；而决策模型一次前向就同时给出所有选项的概率。<strong>就像</strong>点外卖：自回归是"一道菜一道菜地单独下单、每次付一次配送费"；决策模型是"一次下单把整桌菜都点了"。<strong>所以</strong>把两种路径的计算量摆在一起算。</p></div>
+      <div class="content-section"><p>上一张卡片看到：选择被翻译成了文字。这一张问：<strong>这笔翻译费是多少？</strong></p><p><strong>因为</strong>自回归每生成 1 个 token 都要过一次前向（forward，即把输入过一遍网络；带 KV cache 时每步只算这 1 个新 token），生成 30 个 token 就是 30 次前向；而决策模型一次前向就同时给出所有选项的概率。<strong>就像</strong>点外卖：自回归是"一道菜一道菜地单独下单、每次付一次配送费"；决策模型是"一次下单把整桌菜都点了"。<strong>所以</strong>把两种路径的计算量摆在一起算。</p></div>
       <div class="calc-block">
         <div class="label">🧮 第二笔账：前向次数差一个量级</div>
         <div class="step"><div class="step-title">Step 1：两种路径的前向次数</div>
           <table><tr><th>路径</th><th>要算几次前向</th><th>说明</th></tr><tr><td>自回归生成 30 token</td><td><strong>30 次</strong></td><td>每 token 一次</td></tr><tr><td>决策模型（单次前向）</td><td><strong>1 次</strong></td><td>同时出全部概率</td></tr><tr><td>倍数</td><td>30 ÷ 1 = <strong>30×</strong></td><td>——</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：30 次对 1 次，计算量差 <strong>30 倍</strong>（此处 30 是"带解释的回答"的 token 数示意；最短的"B"是 1 token，倍数为 1×，代价取决于你让它写多长）。</div>
+          <div class="step-desc" style="margin-top:4px;">算术：30 次对 1 次，<strong>前向步数差 30 倍</strong>（30 是"带解释的回答"的 token 数示意；最短的 "B" 只要 1 token，倍数为 1×）。注意步数 ≠ 计算量：自回归每步只算 1 个新 token（带 KV cache），所以耗时只差 3.3×，见 Step 2。</div>
         </div>
         <div class="step"><div class="step-title">Step 2：换成时间（示意口径）</div>
           <table><tr><th>路径</th><th>耗时（示意）</th></tr><tr><td>自回归生成 30 token（约 50 token/秒）</td><td>30 ÷ 50 = <strong>600 ms</strong></td></tr><tr><td>Drex Max 单次决策</td><td>约 <strong>183 ms</strong></td></tr><tr><td>相对</td><td>600 ÷ 183 ≈ <strong>3.3×</strong></td></tr></table>
@@ -140,7 +140,7 @@
         </div>
         <div class="step"><div class="step-title">Step 2：决策模型 vs 自回归的输入输出</div>
           <table><tr><th>项</th><th>自回归 LLM</th><th>决策模型</th></tr><tr><td>输入</td><td>题目（一段话）</td><td>state + question + 选项</td></tr><tr><td>输出</td><td>一段文字</td><td>每个选项的概率</td></tr><tr><td>取答案</td><td>解析文字</td><td>argmax 或按概率用</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术无关的一条对比：决策模型把"选答案"这件事实名化成了一个<strong>数值输出</strong>，绕开了生成和解析这两道工序。</div>
+          <div class="step-desc" style="margin-top:4px;">算术无关的一条对比：决策模型把"选答案"这件事显式化成了一个<strong>数值输出</strong>，绕开了生成和解析这两道工序。</div>
         </div>
       </div>
       <!-- 交互式分步动画：概率分布 → 和为 1 → argmax 取答案（可播放） -->
@@ -168,7 +168,7 @@
   <div class="card" data-card="35-6">
     <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">怎么训练一个"只会做决策"的模型，并且让它举一反三到没见过的新问题？</div><div class="card-q-hint">提示：一个模型要同时会"判断工具用没用对、候选好不好、推理对不对"——这些不同任务，能不能共用一个"预测器"？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>"决策模型"这个赛道最早是被 <strong>JEV</strong>（TypeSafe，2026）点爆的——一个<strong>闭源托管</strong>的模型，只能调 API、不公开权重，但它第一次证明了"不写文字、直接输出每个选项概率"这条路线走得通，取名自经济学家杰文斯（Jevons）的悖论。随后开源阵营追了上来，给出两条<strong>开源</strong>实现路径。<strong>Drex</strong>（Nace AI，arXiv:2611.07854）是"决策基础模型"：家族 4 个开源模型，旗舰 Drex Max 在真实数据决策上可与前沿模型竞争，同时快、校准好、对选项重排稳定；论文与模型页称 Drex 2.0 为 <strong>35B</strong> 参数、约 <strong>3B</strong> 每 token 激活（MoE，即"混合专家"——每次只激活一部分专家，参数量大但算得少）。<strong>DPDM</strong>（Decoupled Predictive Decision Making，Stable AI 与清华，arXiv:2611.02075）则把决策拆成两半：语言模型做<strong>语义表示</strong>，一个<strong>冻结的共享条件预测器</strong>做预测，全程不改任何权重。</div>
+      <div class="card-bg"><div class="bg-label">知识背景</div>"决策模型"这个赛道最早是被 <strong>JEV</strong>（TypeSafe，2026）点爆的——一个<strong>闭源托管</strong>的模型，只能调 API、不公开权重，但它第一次证明了"不写文字、直接输出每个选项概率"这条路线走得通，取名自经济学家杰文斯（Jevons）的悖论。随后开源阵营追了上来，给出两条<strong>开源</strong>实现路径。<strong>Drex</strong>（Nace AI，arXiv:2611.07854）是"决策基础模型"：家族 4 个开源模型，旗舰 Drex Max 在真实数据决策上可与前沿模型竞争，同时快、校准好、对选项重排稳定；论文与模型页称 Drex 2.0 为 <strong>35B</strong> 参数、约 <strong>3B</strong> 每 token 激活（MoE，即"混合专家"——每次只激活一部分专家，参数量大但算得少）。<strong>DPDM</strong>（Decoupled Predictive Decision Making，Stable AI 与清华，arXiv:2611.02075）则把决策拆成两半：语言模型做<strong>语义表示</strong>，一个<strong>冻结的共享条件预测器</strong>做预测，部署时不改任何神经网络权重（预测器 LimiX-2 事先在结构化数据上预训练过）。</div>
       <div class="content-section"><p>上一张卡片确立了"输出概率"的方向。这一张问：<strong>这个"决策模型"到底怎么造？</strong></p><p><strong>因为</strong>agent 里有多种决策（工具判不判、候选好不好、推理对不对），如果每个都单独训一个模型，成本爆炸；所以要一个能"举一反三"的通用预测器。<strong>就像</strong>一个裁判可以同时给体操、跳水、花样滑冰打分——不是每项运动都配一个裁判，而是"打分"这个通用能力复用。<strong>所以</strong>看三条路：闭源先驱 JEV、开源追平的 Drex、解耦架构的 DPDM。</p></div>
       <div class="calc-block">
         <div class="label">🧮 第六笔账：三条路与它们的数字</div>
@@ -177,21 +177,21 @@
           <div class="step-desc" style="margin-top:4px;">算术无关的一条定位：JEV 不公开权重、不本地部署，但它第一次让"决策模型"出了圈——证明"不写文字、直接判概率"这条路走得通。它唯一被诟病的是闭源，于是开源阵营来追分。</div>
         </div>
         <div class="step"><div class="step-title">Step 2：Drex——开源反超闭源先驱</div>
-          <table><tr><th>项</th><th>数值</th></tr><tr><td>模型家族</td><td>4 个开源决策模型</td></tr><tr><td>Drex 2.0 总参数</td><td><strong>35B</strong></td></tr><tr><td>每 token 激活参数（MoE）</td><td>约 <strong>3B</strong></td></tr><tr><td>单次决策耗时（Drex Max）</td><td>约 <strong>183 ms</strong></td></tr></table>
-          <table><tr><th>Decision Index</th><th>数值</th></tr><tr><td>Drex Max</td><td><strong>70.8</strong></td></tr><tr><td>Jev 1.14</td><td>60.7</td></tr><tr><td>差距</td><td>70.8 − 60.7 = <strong>+10.1</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：35B 参数里每次只激活约 3B（35 ÷ 3 ≈ <strong>11.7×</strong> 的稀疏比）；Decision Index 上 Drex Max 的 70.8 比闭源 Jev 1.14 的 60.7 高 <strong>+10.1</strong>——开源反超了闭源先驱。</div>
+          <table><tr><th>项</th><th>数值</th></tr><tr><td>模型家族</td><td>4 个开源决策模型</td></tr><tr><td>Drex 2.0 总参数</td><td><strong>35B</strong></td></tr><tr><td>每 token 激活参数（MoE）</td><td>约 <strong>3B</strong></td></tr><tr><td>单次决策耗时（Drex Max，27B 稠密，非 MoE）</td><td>约 <strong>183 ms</strong></td></tr></table>
+          <table><tr><th>Decision Index</th><th>数值</th></tr><tr><td>Drex Max（27B 稠密，Decision Index 0.4.1 公开套件）</td><td><strong>67.52</strong></td></tr><tr><td>Jev 1.14.0</td><td>60.70</td></tr><tr><td>差距</td><td>67.52 − 60.70 = <strong>+6.82</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：35B 参数里每次只激活约 3B（35 ÷ 3 ≈ <strong>11.7×</strong> 的稀疏比）；Decision Index 0.4.1 公开套件上 Drex Max 的 67.52 比闭源 Jev 1.14.0 的 60.70 高 <strong>+6.82</strong>（论文口径）——开源反超了闭源先驱。</div>
         </div>
         <div class="step"><div class="step-title">Step 3：DPDM 的架构与效果</div>
           <table><tr><th>组件</th><th>职责</th></tr><tr><td>语言模型（语义编码器）</td><td>把记录转成语义表示</td></tr><tr><td>共享条件预测器（冻结）</td><td>从表示预测各决策目标</td></tr><tr><td>关键点</td><td>推理时<strong>不改任何权重</strong></td></tr></table>
-          <table><tr><th>指标</th><th>数值</th></tr><tr><td>50 个基准的平均准确率（few-shot 基线）</td><td>78.80%</td></tr><tr><td>加 DPDM 后</td><td><strong>84.92%</strong></td></tr><tr><td>提升</td><td>84.92 − 78.80 = <strong>+6.12 个百分点</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：84.92% − 78.80% = <strong>+6.12pp</strong>。关键在"冻结"——预测器不训练，靠预训练得到的通用推理能力，配上具体任务的 evidence（证据）就完成预测。</div>
+          <table><tr><th>指标</th><th>数值</th></tr><tr><td>50 个基准的平均准确率（Qwen3.5-27B 编码器，few-shot 基线；DPDM 用各自评测历史预算，同历史同查询时为 82.33%）</td><td>78.80%</td></tr><tr><td>加 DPDM 后</td><td><strong>84.92%</strong></td></tr><tr><td>提升</td><td>84.92 − 78.80 = <strong>+6.12 个百分点</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：84.92% − 78.80% = <strong>+6.12pp</strong>。关键在"冻结"——预测器部署时不再训练，靠预训练得到的通用推理能力，配上具体任务的 evidence（证据）就完成预测。</div>
         </div>
         <div class="step"><div class="step-title">Step 4：和"推理模型"（第 12 课）分岔</div>
           <table><tr><th>路径</th><th>做法</th><th>方向</th></tr><tr><td>推理模型（第 12 课）</td><td>更长链式思维（CoT）</td><td><strong>更长的生成</strong></td></tr><tr><td>决策模型（本课）</td><td>砍掉生成、直接出概率</td><td><strong>更短的输出</strong></td></tr></table>
           <div class="step-desc" style="margin-top:4px;">算术无关的一条分岔：面对"难决策"，第 12 课往"多想几步"走，本课往"不写直接判"走——<strong>一个加生成、一个减生成</strong>，解决的是两类不同任务。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>决策模型不是"把 LLM 变小"，而是<strong>换一种输出契约</strong>：输入 state + question + options，输出概率分布。闭源先驱 JEV 点爆了这条路，Drex 用 MoE 把 35B 压到每 token 只激活 3B、单次 183ms，并在 Decision Index 上反超 JEV 10.1 分；DPDM 用一个冻结的共享预测器，50 个基准平均 +6.12pp 且不改权重。它和"推理模型"是两条相反的路：<strong>一个靠更长思考，一个靠更短输出。</strong></p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>决策模型不是"把 LLM 变小"，而是<strong>换一种输出契约</strong>：输入 state + question + options，输出概率分布。闭源先驱 JEV 点爆了这条路，Drex 家族里，v2.0 用 MoE 把 35B 压到每 token 只激活 3B，旗舰 Drex Max（27B 稠密）单次约 183ms，并在 Decision Index 0.4.1 上以 67.52 对 60.70 反超 JEV 6.82 分；DPDM 用一个冻结的共享预测器，50 个基准平均 +6.12pp 且不改权重。它和"推理模型"是两条相反的路：<strong>一个靠更长思考，一个靠更短输出。</strong></p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','35-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','35-6')">🤔 你可能还想问</button></div>
       <div id="tab-ai-35-6" class="llm-section"><button class="llm-btn" onclick="startChat('35-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="35-6"><div class="chat-toolbar"><button onclick="copyChat('35-6')">📋 复制对话</button><button onclick="clearChat('35-6')">🗑 清空</button><button onclick="stopLLM('35-6')" id="stop-btn-35-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('35-6')" id="regenerate-btn-35-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="35-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对实现路径有疑问？比如「MoE 是什么」「冻结预测器怎么工作」「和推理模型什么关系」？<br><br>我会用具体数字，讲清 Drex 和 DPDM 各自怎么落地。</div></div><div class="chat-input-row"><textarea data-input="35-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('35-6')}" rows="1" placeholder="例如：MoE的3B激活是什么意思？"></textarea><button onclick="sendLLM('35-6')">发送</button></div></div></div>
       <div id="tab-qna-35-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 6 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('35-6')">🔄 换一批</button></div><div class="qna-list" data-qna="35-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
@@ -199,6 +199,6 @@
   </div>
 
   <div class="footer-nav">
-    <p style="font-size:14px;">第 35 课完成 · 已到本课程最后一课</p>
-    <a href="#" onclick="switchLesson(34);return false;">← 上一课：报告、成本与责任</a>
+    <p style="font-size:14px;">第 35 课完成 · 下一课：第 36 课「后训练范式地图」</p>
+    <a href="#" onclick="switchLesson(36);return false;">进入第 36 课：后训练范式地图 →</a>　·　<a href="#" onclick="switchLesson(34);return false;">← 上一课：报告、成本与责任</a>
   </div></div>

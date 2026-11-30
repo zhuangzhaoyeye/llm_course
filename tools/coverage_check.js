@@ -36,7 +36,7 @@ const CM_LABELS = ['本领域标准知识块', '本课覆盖', '其余去向', '
 /**
  * 领域锚点表：本领域「不能缺席」的概念 → 归属课。
  * 判据是「必须真的出现在该课正文里」，不是「出现在覆盖地图里」。
- * 新增课程时在此登记该课锚点（见 .trae/rules/30-dev-rules.md 第六节）。
+ * 新增课程时在此登记该课锚点（见 .hermes/rules/30-dev-rules.md 第六节）。
  */
 const ANCHORS = {
   1: ['Attention Is All You Need', 'Self-Attention', 'Causal Mask'],
@@ -82,6 +82,11 @@ const ANCHORS = {
   41: ['GRPO', 'RLOO', 'REINFORCE', 'GSPO'],
   42: ['RLVR', 'R1-Zero', 'Dr.GRPO', 'VAPO'],
   43: ['DMPO', 'SPPO', 'RLAIF', 'best-of-N'],
+  44: ['harness', 'subagent', 'hooks', 'checkpoint'],
+  45: ['rule', 'guardrail', 'CLAUDE.md', 'PreToolUse'],
+  46: ['skill', 'SKILL.md', 'AAIF', '渐进披露'],
+  47: ['A2A', 'AgentCard', 'MCP', '互通'],
+  48: ['context-first', 'agent-first', 'runtime-first', 'state-first'],
 };
 
 const rows = [];

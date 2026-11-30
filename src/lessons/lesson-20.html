@@ -11,7 +11,7 @@
     </div>
 
     <div class="roadmap">
-      <div class="roadmap-title">🗺 本节推理链（6 步逻辑递进：从一个「问法」的差异，推到 Agent 的 prompt 该怎么组装）</div>
+      <div class="roadmap-title">🗺 本节推理链（主线 + 支链：从一个「问法」的差异，推到 Agent 的 prompt 该怎么组装）</div>
       <div class="roadmap-flow">
         <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">要让同一个模型在同一个<strong>任务</strong>上稳定交付，<strong>必须</strong>先把「提示」看成一次<strong>条件设定</strong>——换一句话，就是换了一套 <b>logits</b>（模型给每个候选 token 打出的原始分数）分布。<b class="rn-key">先看清提示改的是什么</b>。</span></div>
         <div class="roadmap-arrow">↓</div>
@@ -34,7 +34,7 @@
   <div class="card" data-card="20-1">
     <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">同一个模型、同一个问题，只是换个问法，结果为什么能差这么多？</div><div class="card-q-hint">提示：先把「模型回答」想成从一堆候选里挑一个（每个候选有个分数），再想换问法动的是不是这堆分数。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>你把整段发给模型的输入就叫 <strong>prompt</strong>（提示词）；专门琢磨怎么把它写好，就是 <strong>prompt engineering</strong>（提示工程）——不改模型的一个权重，只改你输入的文字。ICLR 2024 的《Quantifying Language Models' Sensitivity to Spurious Features in Prompt Design》（Sclar 等，arXiv:2310.11324）系统证明：只把标点、空格、分隔符换一换（含义完全不变），很多开源模型的分数就会大幅波动。NVIDIA 的 SCORE 评测（arXiv:2503.00137）也测到：仅仅把 MMLU-Pro 的题目换一种说法，准确率波动可达 <strong>10%</strong>。这说明 prompt 不是「随手写的说明」，而是模型这次作答的<strong>条件</strong>。</div>
+      <div class="card-bg"><div class="bg-label">知识背景</div>你把整段发给模型的输入就叫 <strong>prompt</strong>（提示词）；专门琢磨怎么把它写好，就是 <strong>prompt engineering</strong>（提示工程）——不改模型的一个权重，只改你输入的文字。ICLR 2024 的《Quantifying Language Models' Sensitivity to Spurious Features in Prompt Design》（Sclar 等，arXiv:2310.11324）系统证明：只把标点、空格、分隔符换一换（含义完全不变），很多开源模型的分数就会大幅波动。MMLU-Pro 论文（arXiv:2406.01574）自报：只换提示写法，MMLU-Pro 准确率波动约 <strong>2%</strong>、峰值 3.74%；MMLU 的波动峰值约 <strong>10.98%</strong>。这说明 prompt 不是「随手写的说明」，而是模型这次作答的<strong>条件</strong>。</div>
       <div class="content-section"><p>先澄清一个直觉误区：模型不是「听懂了你的意思」，而是「在你给的条件上，接着往下续写」。</p><p><strong>因为</strong>它每一步输出，都是从一张候选表里挑一个 token——而这张候选表（每个候选的分数叫 <b>logits</b>（模型给每个候选 token 打出的原始分数））完全由你这段 prompt 决定。prompt 里多一个词、少一个标点，候选表就会挪一挪。</p><p><strong>就像</strong>同一份外卖备注：写「不要辣」和写「少放辣椒、小孩吃」，厨师出餐很可能就是两道菜——你改的是备注，不是厨房。回到术语：能左右模型输出的这段输入，就是 prompt。<strong>所以</strong>下面用三笔账，把「换个问法」到底动了什么算出来。</p></div>
       <div class="calc-block">
         <div class="label">🧮 第一笔账：换一个问法，动的是哪个量</div>
@@ -104,7 +104,7 @@
   <div class="card" data-card="20-3">
     <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">为什么让它「先一步步想、再回答」就对了？</div><div class="card-q-hint">提示：数一数模型为这道题「多花了多少步计算」，再想这些步骤是你改提示就能加上的，还是必须训练才有。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div><strong>Chain-of-Thought</strong>（思维链，简称 CoT）出自 Wei 等《Chain-of-Thought Prompting Elicits Reasoning in Large Language Models》（arXiv:2201.11903，NeurIPS 2022）：只要在示例里把答案换成「带中间推理步骤」的版本，模型就会跟着分步推理。论文用 PaLM 540B 在数学应用题 GSM8K 上报告 17.9% → 56.9% 的提升。在此之上，Wang 等《Self-Consistency Improves Chain of Thought Reasoning in Language Models》（arXiv:2203.11171，ICLR 2023）又提出 <strong>Self-Consistency</strong>（自洽投票）：采样多条不同的推理链，对最终答案投票，取最一致的那个。</div>
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>Chain-of-Thought</strong>（思维链，简称 CoT）出自 Wei 等《Chain-of-Thought Prompting Elicits Reasoning in Large Language Models》（arXiv:2201.11903，NeurIPS 2022）：只要在示例里把答案换成「带中间推理步骤」的版本，模型就会跟着分步推理。论文用 PaLM 540B 在数学应用题 GSM8K 上报告 17.9% → 56.9% 的提升（Table 1；该论文后续版本摘要把 SOTA 更新为 58.1%）。在此之上，Wang 等《Self-Consistency Improves Chain of Thought Reasoning in Language Models》（arXiv:2203.11171，ICLR 2023）又提出 <strong>Self-Consistency</strong>（自洽投票）：采样多条不同的推理链，对最终答案投票，取最一致的那个。</div>
       <div class="content-section"><p>上一张卡片给的是「例子」。这一张问：对同样的题目，为什么让它<strong>先写推理步骤、再给答案</strong>，正确率就上去了？</p><p><strong>因为</strong>模型每多吐一个 <b>token</b>（它输出的最小文本单位）就多做一步计算——直接答只能一口气算完，先想再答等于把计算量摊开。<strong>就像</strong>让心算和列竖式比：题目不会变，但列了竖式就有草稿可对齐、可回看。这种做法叫 Chain-of-Thought。要特别划清一条线：<strong>CoT 是「推理时」的技巧——你改的是提示，模型权重一点没动</strong>；而「把推理能力直接训进权重」是另一条路，那是第 12 课（推理模型与 RLVR（用可验证的奖励把推理写进权重））的主题。<strong>所以</strong>下面把 CoT 的收益、代价，以及它的升级版 Self-Consistency 一起算。</p><p>更自然的做法是直接要答案——PaLM 540B 在 GSM8K 上直接答只有 17.9%，换成带步骤的示例后跳到 56.9%，这 39 分的差距全来自「把中间步骤也吐成 token」。</p></div>
       <div class="calc-block">
         <div class="label">🧮 第三笔账：多写几步推理，赚多少、贵多少</div>

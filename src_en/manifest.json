@@ -1,0 +1,26 @@
+{
+  "language": "en",
+  "course": "LLM Course from First Principles",
+  "translatedLessons": 2,
+  "totalLessons": 48,
+  "lessons": [
+    {
+      "id": 1,
+      "display": 1,
+      "title": "Transformer Revisited",
+      "file": "lesson-1.html",
+      "source": "../src/lessons/lesson-1.html",
+      "summary": "Self-Attention, Causal Masks, BERT vs. GPT, Multi-Head Attention, and KV Cache—worked through with numbers.",
+      "description": "Derive Self-Attention, causal masking, BERT vs. GPT, Multi-Head Attention, and KV Cache with worked numerical examples."
+    },
+    {
+      "id": 35,
+      "display": 35,
+      "title": "Decision Models",
+      "file": "lesson-35.html",
+      "source": "../src/lessons/lesson-35.html",
+      "summary": "Why decision tasks should output probabilities instead of prose: worked examples with JEV, Drex, and DPDM.",
+      "description": "A worked lesson on autoregressive generation versus direct probability output, with JEV, Drex, and DPDM examples."
+    }
+  ]
+}

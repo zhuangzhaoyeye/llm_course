@@ -30,9 +30,9 @@ ROOT = build.ROOT
 OUT_DIR = ROOT / "site"
 BASE = "https://zhuangzhaoyeye.github.io/llm-course/"
 COURSE = "第一性原理大模型课程"
-INDEX_TITLE = "第一性原理大模型课程：写给算法工程师，从 Transformer 到 Agent（34 课）"
+INDEX_TITLE = "第一性原理大模型课程：写给算法工程师，从 Transformer 到 Agent（48 课）"
 INDEX_DESC = (
-    "写给传统算法工程师的大模型课程，34 课覆盖 Transformer、训练与推理工程、Agent 工程、自主研究。"
+    "写给传统算法工程师的大模型课程，48 课覆盖 Transformer、训练与推理工程、Agent 工程、自主研究、后训练与 Agent 工程范式。"
     "每张卡片从一个问题出发，用具体数字把 Self-Attention、KV Cache、量化、RLHF、MCP 等机制从头算一遍。免登录，手机可看。"
 )
 BASE_KEYWORDS = "大模型课程,LLM 教程,算法工程师,推荐算法转大模型"
@@ -40,12 +40,12 @@ OG_IMAGE = BASE + "og.png"
 PROVIDER = {"@type": "Person", "name": "zhuangzhaoyeye", "url": "https://github.com/zhuangzhaoyeye"}
 
 
-CANONICAL_RE = re.compile(r'<link\b[^>]*\brel\s*=\s*["\']canonical["\'][^>]*>', re.I)
+NON_RESOURCE_LINK_RE = re.compile(r'<link\b[^>]*\brel\s*=\s*["\'](?:canonical|alternate)["\'][^>]*>', re.I)
 
 
 def external_resource(page: str) -> bool:
-    """站点页面是否引用了外部资源。<link rel="canonical"> 只声明标准网址、不加载资源，不算（SEO 必需）。"""
-    return bool(build.EXTERNAL_RESOURCE_RE.search(CANONICAL_RE.sub("", page)))
+    """Whether a page loads external resources; canonical and hreflang links only declare URLs."""
+    return bool(build.EXTERNAL_RESOURCE_RE.search(NON_RESOURCE_LINK_RE.sub("", page)))
 
 
 def page_name(n: int) -> str:
@@ -242,6 +242,20 @@ def head_for(L: dict, total: int, css_name: str) -> str:
         og_type = "article"
     e = htmllib.escape
     url = page_url(n)
+    if n == 1:
+        alternates = (
+            f'<link rel="alternate" hreflang="en" href="{BASE}en/">\n'
+            f'<link rel="alternate" hreflang="zh-Hans" href="{url}">\n'
+            f'<link rel="alternate" hreflang="x-default" href="{url}">'
+        )
+    elif (ROOT / "src_en" / f"lesson-{n}.html").exists():
+        alternates = (
+            f'<link rel="alternate" hreflang="en" href="{BASE}en/lesson-{n}.html">\n'
+            f'<link rel="alternate" hreflang="zh-Hans" href="{url}">\n'
+            f'<link rel="alternate" hreflang="x-default" href="{url}">'
+        )
+    else:
+        alternates = ""
     return f"""<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{e(title)}</title>
@@ -250,6 +264,7 @@ def head_for(L: dict, total: int, css_name: str) -> str:
 <meta name="author" content="zhuangzhaoyeye">
 <meta name="robots" content="index,follow">
 <link rel="canonical" href="{url}">
+{alternates}
 <meta property="og:type" content="{og_type}">
 <meta property="og:locale" content="zh_CN">
 <meta property="og:site_name" content="{COURSE}">
@@ -392,7 +407,8 @@ def main() -> int:
 
     if check_only:
         problems = []
-        on_disk = {p.name for p in OUT_DIR.iterdir()} if OUT_DIR.exists() else set()
+        # Language-specific sub-sites (e.g. site/en/) are built by their own scripts.
+        on_disk = {p.name for p in OUT_DIR.iterdir() if p.is_file()} if OUT_DIR.exists() else set()
         for name, data in files.items():
             f = OUT_DIR / name
             if not f.exists():

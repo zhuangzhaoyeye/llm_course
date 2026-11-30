@@ -5,6 +5,9 @@
     python3 scripts/embed_docs.py            # 只补算内容变了的行（按文本哈希判断），已有的复用
     python3 scripts/embed_docs.py --all      # 全部重算
     python3 scripts/embed_docs.py --dry-run  # 只统计要算几行，不联网
+    python3 scripts/embed_docs.py --local --all
+        # 离线：复用个人助理项目（~/Desktop/work/个人助理）的 bge-m3 + torch（.deps + HF 缓存），
+        # 同一模型、同一 1024 维；路径可用 LOCAL_EMBED_DEPS / LOCAL_EMBED_HF_HOME 覆盖
 
 远程方式（本机实测可用；`wrangler dev` 的远程转发在国内网络每次都失败）:
     cd proxy/embed-tool
@@ -54,6 +57,37 @@ REMOTE_TOKEN = os.environ.get("EMBED_TOKEN", "").strip()
 PORT = 8799
 TOOL_DIR = bs.ROOT / "proxy" / "embed-tool"
 BATCH = 20
+
+# 本地后端：复用个人助理项目（~/Desktop/work/个人助理）里已装好的 bge-m3（同一模型、同一 1024 维），
+# 用 sentence-transformers 在 MPS 上离线推理，不需要 wrangler / Workers AI。
+LOCAL_DEPS = Path(os.environ.get("LOCAL_EMBED_DEPS", "~/Desktop/work/个人助理/.deps")).expanduser()
+LOCAL_HF_HOME = Path(os.environ.get("LOCAL_EMBED_HF_HOME", "~/Desktop/work/个人助理/.cache/huggingface")).expanduser()
+LOCAL_SEQ = 512
+_MODEL = None
+
+
+def local_encode(texts: list) -> list:
+    """本地 bge-m3 推理；首次调用时加载模型（MPS fp16，与个人助理 kb_embed.py 同口径）。"""
+    global _MODEL
+    if _MODEL is None:
+        if not LOCAL_DEPS.exists():
+            raise SystemExit(f"找不到本地依赖目录 {LOCAL_DEPS}；可用 LOCAL_EMBED_DEPS 指定个人助理项目的 .deps")
+        sys.path.insert(0, str(LOCAL_DEPS))
+        os.environ.setdefault("HF_HOME", str(LOCAL_HF_HOME))
+        os.environ.setdefault("HF_HUB_OFFLINE", "1")  # 模型已缓存，禁止联网校验
+        try:
+            from sentence_transformers import SentenceTransformer
+        except Exception as e:
+            raise SystemExit(f"导入 sentence_transformers 失败（.deps={LOCAL_DEPS}）：{e}")
+        import torch
+        device = "mps" if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available() else "cpu"
+        _MODEL = SentenceTransformer("BAAI/bge-m3", device=device)
+        _MODEL.max_seq_length = LOCAL_SEQ
+        if device == "mps":
+            _MODEL.half()
+        print(f"  本地模型 BAAI/bge-m3 已加载（{device}，seq={LOCAL_SEQ}）")
+    vecs = _MODEL.encode(texts, batch_size=8, normalize_embeddings=True, show_progress_bar=False)
+    return [v.astype("float32").tolist() for v in vecs]
 
 
 def post(texts: list, tries: int = 5) -> list:
@@ -129,7 +163,15 @@ def main() -> int:
         return 0
 
     fresh = {}
-    if todo and REMOTE_URL:
+    if todo and "--local" in sys.argv:
+        for s in range(0, len(todo), BATCH):
+            idx = todo[s:s + BATCH]
+            for i, v in zip(idx, local_encode([texts[i] for i in idx])):
+                if len(v) != 1024:
+                    raise SystemExit(f"向量维度 {len(v)} ≠ 1024")
+                fresh[keys[i]] = quantize(v)
+            print(f"  已完成 {min(s + BATCH, len(todo))}/{len(todo)}")
+    elif todo and REMOTE_URL:
         for s in range(0, len(todo), BATCH):
             idx = todo[s:s + BATCH]
             for i, v in zip(idx, post([texts[i] for i in idx])):

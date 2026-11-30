@@ -1,0 +1,204 @@
+<div class="main-container">
+
+
+  <div class="lesson-intro">
+    <h2>第 48 课：四种设计哲学与选型</h2>
+    <p class="subtitle">第 47 课讲清了三个开放标准（MCP 连 / Skills 会 / A2A 通），但标准只定义「接口长什么样」，不决定「agent 怎么被编排运行」——那是 <strong>harness</strong>（运行时）的活。同一套标准，四家主流的 harness 却长得不一样，因为它们各把一样不同的东西当「第一公民」。这一课把四种设计哲学讲透——<strong>Claude Code 的 context-first、OpenAI 的 agent-first、Google ADK 的 runtime-first、LangGraph 的 state-first</strong>——最后收口：<strong>按你的瓶颈选，而不是按名气选</strong>。</p>
+
+    <div class="lesson-goal">
+      <div class="goal-label">🎯 学完这 6 步你将能够：</div>
+      <div class="goal-text">① 说清「设计哲学」是什么：一家 harness 把什么当「第一公民」（其余一切都围着它转）<br>② 讲清四种哲学各把什么当第一公民：Claude Code=context、OpenAI=agent、ADK=runtime、LangGraph=state<br>③ 用「按瓶颈选」的判据选型：context 爆→Claude、流程要显式→LangGraph、多 agent 分工→handoff、跨框架统一→ADK</div>
+    </div>
+
+    <div class="roadmap">
+      <div class="roadmap-title">🗺 本节推理链（1 个问题 → 4 种分岔 → 1 个选型收口）</div>
+      <div class="roadmap-flow">
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">同一个 agent，四家 harness 却搭得不一样，<strong>所以</strong>要先回答「为什么」——它们各把一样不同的东西当<b class="rn-key">第一公民</b>（其余一切都围着它转）。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">既然「<b>第一公民</b>」有四种选法，<strong>因此</strong>第一种是把 context 当第一公民——<b class="rn-key">Claude Code：context-first</b>（subagent 隔离 + skill 渐进披露）。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">既然「<b>第一公民</b>」的第二种选法，<strong>因此把 agent 当第一公民</strong>——<b class="rn-key">OpenAI：agent-first</b>（handoff 接力 + guardrail 护栏）。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">既然「<b>第一公民</b>」的第三种选法，<strong>因此把 runtime 当第一公民</strong>——<b class="rn-key">Google ADK：runtime-first</b>（event loop 统一 LLM 与确定性 workflow）。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">既然「<b>第一公民</b>」的第四种选法，<strong>因此把 state 当第一公民</strong>——<b class="rn-key">LangGraph：state-first</b>（显式 State + 节点/边 + checkpoint）。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">既然「<b>四种哲学</b>」都看完了、各自擅长不同场景，<strong>所以</strong>收口——<b class="rn-key">按瓶颈选</b>：context 爆→Claude、流程显式→LangGraph、多 agent 分工→handoff、跨框架统一→ADK。</span></div>
+      </div>
+    </div>
+
+    <div class="meta-tags"><span class="meta-tag">harness</span><span class="meta-tag">context-first</span><span class="meta-tag">agent-first</span><span class="meta-tag">runtime-first</span><span class="meta-tag">state-first</span><span class="meta-tag">选型</span></div>
+  </div>
+
+  <!-- ============ CARD 1 ============ -->
+  <div class="card" data-card="48-1">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">同一个 agent，为什么 Claude Code、OpenAI Agents SDK、Google ADK、LangGraph 这四家会搭出四种完全不同的样子？它们到底在「不一样」的根子上，各自做了什么不同的选择？</div><div class="card-q-hint">提示：想想「设计哲学」这个词——一个框架总要挑一样东西当「中心」，其余的都围着它转。四家挑的中心一样吗？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>四家 harness 都能跑 agent，也都能接入 MCP 等标准（A2A 等支持程度各家不一），但<strong>核心抽象不同</strong>。这个核心抽象叫 <strong>第一公民</strong>（first-class citizen，指一个框架里「其余一切都围着它转、处处可见可操作」的那个中心概念）。Claude Code 以 <strong>context</strong> 为第一公民、OpenAI Agents SDK 以 <strong>agent</strong> 为第一公民、Google ADK 以 <strong>runtime（event loop）</strong> 为第一公民、LangGraph 以 <strong>state</strong> 为第一公民。选不同的第一公民，决定了这家框架「擅长什么、别扭什么」。</div>
+      <div class="content-section"><p>上一课把「标准生态」交给 harness 落地。这一课回答：同样的标准，四家落地为什么不一样。</p><p><strong>因为</strong>「agent 怎么编排」没有一个唯一答案，四家各挑了一样东西当中心。<strong>就像</strong>四家造车厂都遵循「四个轮子 + 一个方向盘」的通用标准，但一家把发动机当灵魂、一家把智能座舱当灵魂、一家把底盘当灵魂——车都造得出来，开起来完全不同。<strong>所以</strong>下面先看清「第一公民」这个根子。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第一笔账：四家的「第一公民」</div>
+        <div class="step"><div class="step-title">Step 1：什么是「第一公民」</div>
+          <table><tr><th>概念</th><th>含义</th></tr><tr><td>第一公民</td><td>框架里处处可见、可操作的中心</td></tr><tr><td>其余部件</td><td>都围着它转、为它服务</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">第一公民 = 一个框架的「灵魂抽象」，其余一切都围着它转。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：四家各选了谁当第一公民</div>
+          <table><tr><th>harness</th><th>第一公民</th><th>哲学名</th></tr><tr><td>Claude Code</td><td>context</td><td>context-first</td></tr><tr><td>OpenAI Agents SDK</td><td>agent</td><td>agent-first</td></tr><tr><td>Google ADK</td><td>runtime</td><td>runtime-first</td></tr><tr><td>LangGraph</td><td>state</td><td>state-first</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">context / agent / runtime / state 四种第一公民 = 4 种设计哲学。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：选不同的第一公民，代价是什么</div>
+          <table><tr><th>第一公民</th><th>擅长</th><th>别扭</th></tr><tr><td>context</td><td>省 context</td><td>流程不显式</td></tr><tr><td>agent</td><td>多 agent 分工</td><td>流程难显式控</td></tr><tr><td>runtime</td><td>统一 LLM 与 workflow</td><td>抽象偏底层</td></tr><tr><td>state</td><td>显式流程</td><td>样板代码多</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">选谁当中心，就擅长谁、别扭谁——没有免费午餐。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>四家 harness 都能接 MCP，但 Skills / A2A 的支持程度各家不一；它们却长得不一样，根子在「第一公民」选得不同——Claude Code 选 context、OpenAI 选 agent、ADK 选 runtime、LangGraph 选 state。选谁当中心，就擅长谁、也别扭谁。看懂「第一公民」，后面四张卡就都只是把它展开。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','48-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','48-1')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-48-1" class="llm-section"><button class="llm-btn" onclick="startChat('48-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="48-1"><div class="chat-toolbar"><button onclick="copyChat('48-1')">📋 复制对话</button><button onclick="clearChat('48-1')">🗑 清空</button><button onclick="stopLLM('48-1')" id="stop-btn-48-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('48-1')" id="regenerate-btn-48-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="48-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「第一公民 / 设计哲学」有疑问？比如「第一公民到底是什么意思」「为什么四家不一样」？<br><br>告诉我你现在纠结用哪家框架，我帮你先定位它们各自的「中心」是什么。</div></div><div class="chat-input-row"><textarea data-input="48-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('48-1')}" rows="1" placeholder="例如：四家 harness 差在哪？"></textarea><button onclick="sendLLM('48-1')">发送</button></div></div></div>
+      <div id="tab-qna-48-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('48-1')">🔄 换一批</button></div><div class="qna-list" data-qna="48-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 2 ============ -->
+  <div class="card" data-card="48-2">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">第一种哲学：Claude Code 为什么把「context」（上下文窗口）当第一公民？它的一切设计是怎么围着「省 context」转的？</div><div class="card-q-hint">提示：有没有两件设计是专门为了「少往上下文里塞东西」的？它们各自怎么做到？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>Claude Code</strong>（Anthropic 的编程/agent harness）是 <strong>context-first</strong> 的代表：它把 context（上下文窗口，模型这次推理能「看到」的全部 token，稀缺且昂贵）当成最该省的核心资源，一切设计围着它转。两件标志性设计都是省 context 的：<strong>subagent</strong>（子智能体，第 44 课——把中间过程隔离到独立窗口、只回结论）和 <strong>skill</strong>（第 46 课——渐进披露、描述常驻正文按需）。Anthropic 官方以「context 是稀缺资源」为主线串起 subagent / skill / hook（见其 context engineering 一文与 steering 博客）。</div>
+      <div class="content-section"><p>上一张引出「第一公民」四种选法。这一张展开第一种：context-first。</p><p><strong>因为</strong>context 又贵又小，装多了会撑爆、会变慢。<strong>就像</strong>一张只有一平米的办公桌：你要在这上面干完所有活，就会拼命把暂时不用的东西塞进抽屉（subagent）、把常用流程写成一张小卡片贴在桌角而不是摊开整本手册（skill）。<strong>所以</strong>下面算它怎么「省 context」。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第二笔账：context-first 怎么省 context</div>
+        <div class="step"><div class="step-title">Step 1：subagent 隔离中间过程（承 44 课）</div>
+          <table><tr><th>方式</th><th>主 context 占用</th></tr><tr><td>读 50 文件全塞主窗口</td><td>50×500=<strong>25,000 token</strong></td></tr><tr><td>subagent 只回结论</td><td><strong>500 token</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：中间草稿不占主 context，50 个文件省 24,500 token。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：skill 渐进披露（承 46 课）</div>
+          <table><tr><th>方式</th><th>占用</th></tr><tr><td>100 skill 只载描述</td><td>100×100=<strong>10,000 token</strong></td></tr><tr><td>100 skill 全载正文</td><td>100×2,000=<strong>200,000 token</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：描述常驻、正文按需，100 个 skill 省 190,000 token。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：context-first 的核心信念</div>
+          <table><tr><th>信念</th><th>推论</th></tr><tr><td>context 是稀缺资源</td><td>能省就省</td></tr><tr><td>省下的 context 给「主任务」</td><td>主线程专注干正事</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">一切设计都指向一句话：把省下来的 context 留给最该用它的主任务。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>Claude Code 把 context 当第一公民——因为 context 又贵又小，所以一切设计都围着「省」转：subagent 把中间过程隔离走（省 24,500）、skill 把知识渐进披露（省 190,000）。代价是「流程不显式」：你没法像画流程图一样一眼看清整个编排——这正是后面 LangGraph 要反着来的地方。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','48-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','48-2')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-48-2" class="llm-section"><button class="llm-btn" onclick="startChat('48-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="48-2"><div class="chat-toolbar"><button onclick="copyChat('48-2')">📋 复制对话</button><button onclick="clearChat('48-2')">🗑 清空</button><button onclick="stopLLM('48-2')" id="stop-btn-48-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('48-2')" id="regenerate-btn-48-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="48-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 context-first 有疑问？比如「subagent 和 skill 怎么都是省 context」？<br><br>告诉我你担心 context 撑爆吗？我帮你确认 Claude Code 这两件设计是不是对得上你的痛点。</div></div><div class="chat-input-row"><textarea data-input="48-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('48-2')}" rows="1" placeholder="例如：context-first 的核心是什么？"></textarea><button onclick="sendLLM('48-2')">发送</button></div></div></div>
+      <div id="tab-qna-48-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('48-2')">🔄 换一批</button></div><div class="qna-list" data-qna="48-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 3 ============ -->
+  <div class="card" data-card="48-3">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">第二种哲学：OpenAI Agents SDK 为什么把「agent」当第一公民？它靠什么让「很多个 agent 分工合作」这件事变得自然？</div><div class="card-q-hint">提示：agent 之间怎么把任务交给下一个？谁在边上盯着防止出错？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>OpenAI Agents SDK</strong>（OpenAI 的 Python agent 框架）是 <strong>agent-first</strong> 的代表：它把 <strong>agent</strong>（一个带指令、工具、模型的独立工作者）当第一公民，一切围绕「让 agent 这个单位既独立又能协作」。两件标志性设计：<strong>handoff</strong>（交接——一个 agent 做完，把控制权连同一段上下文「接力」传给另一个 agent）和 <strong>guardrail</strong>（护栏——检查 agent 输入与最终输出的检查器，输入护栏默认与 agent 并行跑，出错就拦截）。官网将 handoff、guardrail 列为核心机制（另有 session、Runner、Tracing 等）。</div>
+      <div class="content-section"><p>上一张是 context-first。这一张展开第二种：agent-first。</p><p><strong>因为</strong>有些任务天然要「分工」——一个 agent 管接单、一个管退换货、一个管技术咨询。<strong>就像</strong>接力赛：每个队员只管自己那一棒，跑到交接点把手里的棒（上下文）递给下一个，边上还有裁判（护栏）盯着谁犯规。<strong>所以</strong>下面算一次 handoff 的分工账。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第三笔账：agent-first 怎么分工</div>
+        <div class="step"><div class="step-title">Step 1：一个 triage 接住任务，分给谁</div>
+          <table><tr><th>agent</th><th>专长</th></tr><tr><td>triage（分诊）</td><td>判断该交给谁</td></tr><tr><td>退换货 agent</td><td>处理退货</td></tr><tr><td>技术咨询 agent</td><td>答疑</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">1 个 triage + 2 个专业 agent = 3 个 agent，靠 handoff 接力。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：handoff 传的是什么</div>
+          <table><tr><th>交接物</th><th>内容</th></tr><tr><td>控制权</td><td>下一步谁说了算</td></tr><tr><td>上下文</td><td>前面聊了什么</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">handoff 一次传 2 样：控制权 + 上下文，接棒的 agent 无缝续上。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：guardrail 在边上盯什么</div>
+          <table><tr><th>护栏</th><th>检查</th></tr><tr><td>输入护栏</td><td>进来的是不是安全</td></tr><tr><td>输出护栏</td><td>出去的是不是合格</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">guardrail 并行跑在 agent 旁：输入、输出各 1 道，出错就拦截。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>OpenAI 把 agent 当第一公民——因为多 agent 分工要「接力」，所以 handoff 传控制权+上下文（1 个 triage + 2 个专业 agent 无缝交接）；因为要防错，所以 guardrail 并行盯输入输出。代价是「流程难显式控」：handoff 是 agent 自己判断往哪交，编排散在每个 agent 里，不像一张流程图那样一眼可见。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','48-3')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','48-3')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-48-3" class="llm-section"><button class="llm-btn" onclick="startChat('48-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="48-3"><div class="chat-toolbar"><button onclick="copyChat('48-3')">📋 复制对话</button><button onclick="clearChat('48-3')">🗑 清空</button><button onclick="stopLLM('48-3')" id="stop-btn-48-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('48-3')" id="regenerate-btn-48-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="48-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 agent-first 有疑问？比如「handoff 和 subagent 什么区别」「guardrail 和 rule 什么关系」？<br><br>告诉我你的任务是不是「很多 agent 分工」，我帮你判断 agent-first 对不对路。</div></div><div class="chat-input-row"><textarea data-input="48-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('48-3')}" rows="1" placeholder="例如：handoff 传的是什么？"></textarea><button onclick="sendLLM('48-3')">发送</button></div></div></div>
+      <div id="tab-qna-48-3" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('48-3')">🔄 换一批</button></div><div class="qna-list" data-qna="48-3"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 4 ============ -->
+  <div class="card" data-card="48-4">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">第三种哲学：Google ADK 为什么把「runtime」（运行时）当第一公民？它靠什么把「LLM 驱动的 agent」和「确定性的工作流」统一成同一个东西来跑？</div><div class="card-q-hint">提示：想一想——一个是「让模型自己决定下一步」的 agent，一个是「写死的 if-else 流程」，这俩能共用同一个「发动机」吗？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>Google ADK</strong>（Agent Development Kit，Google 开源的 code-first 多语言（Python/Java/Go/TypeScript 等）agent 框架）是 <strong>runtime-first</strong> 的代表：它把 <strong>runtime</strong>（运行时，统一驱动 agent 前进的「发动机」）当第一公民。核心机制是 <strong>event loop</strong>（事件循环，一个不断「取事件 → 处理 → 产生下一步」的循环）。ADK 的关键洞见：LLM agent 和确定性 workflow agent 不该是两套代码，而该被同一个 event loop 驱动——LLM agent 只是「下一步由模型决定」的事件，确定性 workflow 只是「下一步由代码决定」的事件。ADK 2.0 又在这个 runtime 上收敛了图式编排。</div>
+      <div class="content-section"><p>上一张是 agent-first。这一张展开第三种：runtime-first。</p><p><strong>因为</strong>真实系统里，有的步骤要模型判断（「这封邮件要不要回」）、有的步骤是写死的（「金额 < 100 就放行」），两种逻辑混在一起最难维护。<strong>就像</strong>一台洗衣机：不管洗什么模式，滚筒都靠同一个电机转——ADK 的 event loop 就是那个统一的电机。<strong>所以</strong>下面看一个 event loop 怎么同时驱动两种 agent。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第四笔账：runtime-first 怎么统一两套逻辑</div>
+        <div class="step"><div class="step-title">Step 1：两种 agent 各是什么</div>
+          <table><tr><th>类型</th><th>下一步谁定</th></tr><tr><td>LLM agent</td><td>模型推理决定</td></tr><tr><td>workflow agent</td><td>写死的代码决定</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">两种 agent 的「下一步」来源不同：一个是模型、一个是代码。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：event loop 统一驱动</div>
+          <table><tr><th>环节</th><th>动作</th></tr><tr><td>取事件</td><td>拿到下一步该做什么</td></tr><tr><td>处理</td><td>LLM 或代码执行</td></tr><tr><td>产生下一步</td><td>再投回循环</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">event loop 只有 1 个循环：取事件 → 处理 → 产生下一步，两种 agent 都在这 1 个循环里跑。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：统一后的好处</div>
+          <table><tr><th>统一前</th><th>统一后</th></tr><tr><td>两套代码、两套调试</td><td>1 套 runtime 通吃</td></tr><tr><td>边界处要手工拼</td><td>无缝切换</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">统一 = 1 套 runtime 通吃 LLM 与 workflow，省掉两套代码的拼接。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>Google ADK 把 runtime 当第一公民——因为真实系统里「模型判断」和「写死逻辑」混在一起，所以它用 1 个 event loop 把 LLM agent 和确定性 workflow agent 统一驱动：取事件 → 处理 → 产生下一步。代价是「抽象偏底层」：你得先接受「一切都是事件循环」这套世界观，上手门槛比「直接定义 agent」高。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','48-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','48-4')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-48-4" class="llm-section"><button class="llm-btn" onclick="startChat('48-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="48-4"><div class="chat-toolbar"><button onclick="copyChat('48-4')">📋 复制对话</button><button onclick="clearChat('48-4')">🗑 清空</button><button onclick="stopLLM('48-4')" id="stop-btn-48-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('48-4')" id="regenerate-btn-48-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="48-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 runtime-first 有疑问？比如「event loop 怎么统一 LLM 和 workflow」「ADK 2.0 收敛了什么」？<br><br>告诉我你的系统是不是「模型判断」和「写死逻辑」混着，我帮你判断 ADK 的 runtime 对不对症。</div></div><div class="chat-input-row"><textarea data-input="48-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('48-4')}" rows="1" placeholder="例如：event loop 统一了什么？"></textarea><button onclick="sendLLM('48-4')">发送</button></div></div></div>
+      <div id="tab-qna-48-4" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('48-4')">🔄 换一批</button></div><div class="qna-list" data-qna="48-4"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 5 ============ -->
+  <div class="card" data-card="48-5">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">第四种哲学：LangGraph 为什么把「state」（状态）当第一公民？它靠什么让整个 agent 流程变成一张「一眼能看懂的图」？</div><div class="card-q-hint">提示：一个流程若能被画成流程图，需要哪几样零件？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>LangGraph</strong>（LangChain 的图式编排框架）是 <strong>state-first</strong> 的代表：它把 <strong>state</strong>（状态，整个流程共享的、随时可读可写的显式数据结构）当第一公民。三个核心件：<strong>State</strong>（存所有中间结果）、<strong>Node</strong>（节点，一个步骤/函数）、<strong>Edge</strong>（边，决定下一步走哪个节点，可循环/分支/并行）。它的杀手锏是 <strong>checkpoint</strong>（检查点，把 state 的每个版本存下来），这让「人在环中」（human-in-the-loop，人可在任意步暂停、审阅、改 state 再继续）变得自然。官方文档把 checkpoint 列为 human-in-the-loop 与 resume 的前置。</div>
+      <div class="content-section"><p>上一张是 runtime-first。这一张展开第四种：state-first。</p><p><strong>因为</strong>有些流程要「显式可控」——每一步走到哪、中间结果是什么、卡住了能不能从原地接着跑。<strong>就像</strong>一张画在纸上的流程图：每个框（节点）干一件事、每根箭头（边）指向下一步，走到哪、哪一步错了，一眼就知道；还能在任意一个框旁边停下来盖个章（checkpoint），下次从这接着走。<strong>所以</strong>下面看 state-first 怎么把流程变成「图」。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第五笔账：state-first 怎么把流程变成图</div>
+        <div class="step"><div class="step-title">Step 1：三件核心各是什么</div>
+          <table><tr><th>件</th><th>作用</th></tr><tr><td>State</td><td>存所有中间结果</td></tr><tr><td>Node</td><td>一个步骤/函数</td></tr><tr><td>Edge</td><td>决定下一步走哪个节点</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">State / Node / Edge 三件套 = 一张显式的流程图。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：Edge 支持哪几种走法</div>
+          <table><tr><th>走法</th><th>例子</th></tr><tr><td>循环</td><td>不达标就回到上一步</td></tr><tr><td>分支</td><td>按条件走 A 或 B</td></tr><tr><td>并行</td><td>同时跑几个节点</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">边支持 3 种走法：循环 / 分支 / 并行——流程不再只能一路往下。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：checkpoint 让人能在环中插手</div>
+          <table><tr><th>有 checkpoint</th><th>无 checkpoint</th></tr><tr><td>任意步暂停、审阅、改 state 再续</td><td>只能从头跑</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">checkpoint 把 state 每个版本存下来，人可暂停改 state 再 resume——这是 human-in-the-loop 的前提。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>LangGraph 把 state 当第一公民——因为流程要「显式可控」，所以 State 存所有中间结果、Node 拆步骤、Edge 决定下一步（可循环/分支/并行），checkpoint 把每个版本存下来让人能在任意步插手。代价是「样板代码多」：每一步都要显式写 state 怎么变、边怎么连，比「一句话定义 agent」啰嗦——这是它和 OpenAI 的 agent-first 正好相反的地方。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','48-5')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','48-5')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-48-5" class="llm-section"><button class="llm-btn" onclick="startChat('48-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="48-5"><div class="chat-toolbar"><button onclick="copyChat('48-5')">📋 复制对话</button><button onclick="clearChat('48-5')">🗑 清空</button><button onclick="stopLLM('48-5')" id="stop-btn-48-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('48-5')" id="regenerate-btn-48-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="48-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 state-first 有疑问？比如「checkpoint 怎么支持 human-in-the-loop」「LangGraph 和 OpenAI 差在哪」？<br><br>告诉我你的流程要不要「人能随时插手」，我帮你判断 state-first 对不对症。</div></div><div class="chat-input-row"><textarea data-input="48-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('48-5')}" rows="1" placeholder="例如：checkpoint 有什么用？"></textarea><button onclick="sendLLM('48-5')">发送</button></div></div></div>
+      <div id="tab-qna-48-5" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('48-5')">🔄 换一批</button></div><div class="qna-list" data-qna="48-5"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 6 ============ -->
+  <div class="card" data-card="48-6">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">四种哲学各有擅长，那到底该怎么选一家 harness？有没有一条「看瓶颈」就能下的判据？</div><div class="card-q-hint">提示：先别按名气，先问自己：你卡住的那一环是「东西太多装不下」「流程看不明白」「要很多帮手分工」还是「两套引擎没法合」？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>选型的第一原则是<strong>按瓶颈选，不按名气选</strong>——四种哲学各治一种痛点，你的瓶颈在哪，就选哪家。四条判据：<strong>context 撑爆</strong>→ Claude Code（context-first 的 subagent/skill 省 context）；<strong>流程要显式可控、要人插手</strong>→ LangGraph（state-first 的图 + checkpoint）；<strong>多 agent 分工接力</strong>→ OpenAI Agents SDK（agent-first 的 handoff）；<strong>LLM 与确定性 workflow 要统一</strong>→ Google ADK（runtime-first 的 event loop）。没有哪家「全面碾压」，只有「对不对症」。</div>
+      <div class="content-section"><p>前面四张把四种哲学走完。这一张收口：怎么选。</p><p><strong>因为</strong>没有一家 harness 全面碾压——它们只是各治一种病。<strong>就像</strong>买药不能按牌子大小，要按你得的病；头疼吃头疼药、胃疼吃胃药，拿胃药治头疼没用。<strong>所以</strong>下面按「瓶颈 → 该选谁」给一张对照表。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第六笔账：按瓶颈选 harness</div>
+        <div class="step"><div class="step-title">Step 1：四种瓶颈 → 四家 harness</div>
+          <table><tr><th>你的瓶颈</th><th>选谁</th><th>哲学</th></tr><tr><td>context 撑爆</td><td>Claude Code</td><td>context-first</td></tr><tr><td>流程要显式 + 人插手</td><td>LangGraph</td><td>state-first</td></tr><tr><td>多 agent 分工接力</td><td>OpenAI Agents SDK</td><td>agent-first</td></tr><tr><td>LLM + workflow 统一</td><td>Google ADK</td><td>runtime-first</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">4 种瓶颈各对 1 家 harness——按病抓药，不按名气。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：能不能一家全占</div>
+          <table><tr><th>想法</th><th>现实</th></tr><tr><td>想找「全能王」</td><td>不存在</td></tr><tr><td>选错第一公民</td><td>擅长的不对上、别扭的放大</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">没有全能王——选错第一公民，等于把「擅长」和「别扭」也一起选反了。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：选型三问</div>
+          <table><tr><th>问</th><th>判断</th></tr><tr><td>瓶颈在哪</td><td>4 种里对号</td></tr><tr><td>哪家第一公民对得上</td><td>按表选</td></tr><tr><td>要不要混合</td><td>大项目可多家拼</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">先问瓶颈、再对第一公民、最后决定要不要多家混用。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>按瓶颈选，不按名气选——context 撑爆→Claude Code、流程要显式可控→LangGraph、多 agent 分工→OpenAI、两套逻辑要统一→ADK。没有全能王，只有对不对症。到这里，「Agent 工程范式」这一整部分就收口了：从 harness（44）到 rule（45）、skill（46）、标准生态（47），再到这课的选型——你把「概率核心」外面那层「确定性外壳」怎么设计、怎么选，都握在自己手里了。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','48-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','48-6')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-48-6" class="llm-section"><button class="llm-btn" onclick="startChat('48-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="48-6"><div class="chat-toolbar"><button onclick="copyChat('48-6')">📋 复制对话</button><button onclick="clearChat('48-6')">🗑 清空</button><button onclick="stopLLM('48-6')" id="stop-btn-48-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('48-6')" id="regenerate-btn-48-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="48-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「怎么选 harness」有疑问？比如「我的场景该用哪家」「能不能混合用」？<br><br>告诉我你当前最头疼的瓶颈，我帮你对号到具体的一家 harness。</div></div><div class="chat-input-row"><textarea data-input="48-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('48-6')}" rows="1" placeholder="例如：我担心 context 撑爆，该选谁？"></textarea><button onclick="sendLLM('48-6')">发送</button></div></div></div>
+      <div id="tab-qna-48-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('48-6')">🔄 换一批</button></div><div class="qna-list" data-qna="48-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <div class="footer-nav">
+    <p style="font-size:14px;">第 48 课完成 · 第八部分「Agent 工程范式」到此结束</p>
+    <a href="#" onclick="switchLesson(47);return false;">← 上一课：标准生态</a>
+  </div></div>

@@ -1,0 +1,204 @@
+<div class="main-container">
+
+
+  <div class="lesson-intro">
+    <h2>第 46 课：Skill 技能</h2>
+    <p class="subtitle">紧接第 45 课《Rule 规则》：那一课把「什么不能变」从模型手里拿走、交给确定性代码。这一课追它的对偶问题——<strong>「怎么做」这件能变、但要做得对的事，怎么沉淀下来反复复用，而不是每次重写 prompt？</strong> 我们从「工具只提供执行接口、流程知识没有可复用的载体」讲起，把 skill（技能，知识打包单元）拆成 SKILL.md 的结构与「渐进披露」省 context 的账，一路讲到它已经变成开放标准（70+ 平台、100 万个 skill），最后收口：<strong>skill 把「怎么做」从一次性 prompt 变成可复用、可移植的知识</strong>。</p>
+
+    <div class="lesson-goal">
+      <div class="goal-label">🎯 学完这 6 步你将能够：</div>
+      <div class="goal-text">① 说清工具（tool）与 skill 的分工：tool 是「连接层」（执行一个函数）、skill 是「知识层」（存「怎么做」的流程）<br>② 用「渐进披露」算出省多少 context：100 个 skill 只加载描述 ≈ 10,000 token，全加载正文 ≈ 200,000 token<br>③ 讲清 Agent Skills 已是开放标准（2025-12 发布、2026-10-22 捐给 AAIF、70+ 平台、100 万 skill），并分清 skill 与 subagent 的边界</div>
+    </div>
+
+    <div class="roadmap">
+      <div class="roadmap-title">🗺 本节推理链（6 步逻辑递进：从「怎么做怎么复用」到「标准生态」）</div>
+      <div class="roadmap-flow">
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">要让 agent 每次都能「按同一套正确做法」完成一件反复出现的事，就必须把「怎么做」沉淀成可复用单元；而工具（MCP tool）只能执行一个函数、带不了「先做什么再做什么」的程序性知识，<strong>所以</strong>需要一个<b class="rn-key">知识打包单元 skill</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">既然「<b>知识打包单元 skill</b>」要把「怎么做」存下来，<strong>所以</strong>要看它长什么样——SKILL.md（YAML 描述 + 正文流程）加可选脚本/资源；描述先加载、正文按需加载（<b class="rn-key">渐进披露</b>）。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">既然「<b>渐进披露</b>」让 skill 能省 context、装下几十个，而「复用」要跨工具才有意义，<strong>所以</strong>要看它是不是只有 Claude 自己用——Agent Skills 已是<b class="rn-key">开放标准</b>（2025-12 发布、2026-10-22 捐给 AAIF、70+ 平台）。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">既然「<b>开放标准</b>」只规定了「知识包」的格式（不管工具怎么连），<strong>所以</strong>用它之前还要分清它和 tool 各管哪一层——<b class="rn-key">连接层 vs 知识层</b>：tool 连到函数、skill 存「怎么做」。（此步与第 3 步并列，是语义澄清，不是由「开放标准」推出。）</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">既然「<b>连接层 vs 知识层</b>」把 skill 从 tool 里摘了出来，<strong>所以</strong>它还要和另一个「也能干子任务」的 subagent 划界——复用固定流程用 skill、隔离中间过程用 subagent（<b class="rn-key">skill vs subagent</b>）。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">既然「<b>skill vs subagent</b>」划清了，<strong>所以</strong>收口——skill 让「怎么做」可复用、可移植；下一步看它和 MCP / A2A 一起构成的<b class="rn-key">标准生态</b>。</span></div>
+      </div>
+    </div>
+
+    <div class="meta-tags"><span class="meta-tag">skill</span><span class="meta-tag">SKILL.md</span><span class="meta-tag">渐进披露</span><span class="meta-tag">开放标准</span><span class="meta-tag">AAIF</span><span class="meta-tag">tool</span></div>
+  </div>
+
+  <!-- ============ CARD 1 ============ -->
+  <div class="card" data-card="46-1">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">要让 agent 每次都用同一套「怎么做」完成一件反复出现的任务，光靠工具（MCP tool）执行函数够吗？不够的话，那套程序性知识该往哪里放？</div><div class="card-q-hint">提示：想一想「部署一次服务」要几步——拉代码、跑测试、构建、上线。工具能帮你执行其中某一步吗？还是它只会执行「一个函数」？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>tool</strong>（工具，如第 23 课讲的 MCP tool，一个接受参数、执行函数、返回结果的函数）只提供<strong>执行接口</strong>：单次函数调用本身不承载<strong>程序性知识</strong>（procedural knowledge，即「先做什么、再做什么、遇到什么情况怎么办」的流程）。流程并非无处可放——可以写在 system prompt / CLAUDE.md 里，也可以放进 MCP 的 Prompts 模板；但它们要么每次重写、要么不按需加载。<strong>skill</strong>（技能，一个含 SKILL.md 的文件夹，教 agent 某件具体任务的流程，可附带脚本与参考资料）要解决的正是「怎么做」这件事——Anthropic 官方明说：Claude Code 擅长通用知识工作，但常缺「真实业务任务需要的程序性知识」，于是发明了 skill（anthropic.com 捐赠公告原文）。</div>
+      <div class="content-section"><p>上一课把「什么不能变」交给 rule。这一课问它的对偶：「怎么做」这件能变、但要做得对的事，怎么复用。</p><p><strong>因为</strong>工具只执行一个函数，带不了流程。<strong>就像</strong>一台只会「按一下做一道工序」的机器：它能焊一个点，但不知道「先焊哪、再装哪」的整套流程——流程要写在别处。<strong>所以</strong>下面算一笔「流程知识 vs 函数执行」的账。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第一笔账：工具执行函数 vs 流程知识</div>
+        <div class="step"><div class="step-title">Step 1：一个「部署」任务有几步流程</div>
+          <table><tr><th>步骤</th><th>是「函数」还是「知识」</th></tr><tr><td>拉代码</td><td>函数（工具能执行）</td></tr><tr><td>跑测试</td><td>函数</td></tr><tr><td>构建</td><td>函数</td></tr><tr><td>先测后部署的顺序</td><td>流程知识（工具带不了）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">部署 = 3 个函数 + 1 条「顺序与判断」的流程知识；工具只能提供前 3 个的<strong>执行接口</strong>，流程本身不在工具里——它可以塞进 system prompt / CLAUDE.md（软约束，每次重写），也可以放进 MCP 的 Prompts 模板；skill 的差别是「可复用、按需加载的文件」。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：把流程写成 prompt 每次重写，成本多高</div>
+          <table><tr><th>项</th><th>数值（示意）</th></tr><tr><td>部署流程 prompt</td><td>300 token</td></tr><tr><td>一年做 100 次</td><td>300 × 100 = <strong>30,000 token</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：每次重写 300 token 的流程，100 次就是 30,000 token，而且每次还可能写走样。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：沉淀成 skill 后，加载多少</div>
+          <table><tr><th>方式</th><th>每次成本</th></tr><tr><td>每次重写 prompt</td><td>300 token</td></tr><tr><td>skill 只预载描述</td><td>≈ <strong>100 token</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">skill 不用时只预载一段约 100 token 的描述；真到部署那次，正文（流程本身）仍要加载——它省的是「每次重写、每次走样」，以及不做部署时的常驻成本。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>工具解决「能不能执行」，skill 解决「会不会做」——没有 skill，「怎么做」每次都靠重写 prompt（100 次 = 30,000 token、还易走样）；有 skill，它被沉淀成可复用单元，平时只占约 100 token 的描述。这正是「知识层」与「连接层」的第一次分野。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','46-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','46-1')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-46-1" class="llm-section"><button class="llm-btn" onclick="startChat('46-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="46-1"><div class="chat-toolbar"><button onclick="copyChat('46-1')">📋 复制对话</button><button onclick="clearChat('46-1')">🗑 清空</button><button onclick="stopLLM('46-1')" id="stop-btn-46-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('46-1')" id="regenerate-btn-46-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="46-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「工具 vs 流程知识」有疑问？比如「工具为什么带不了流程」「skill 和 prompt 差在哪」？<br><br>告诉我你反复在 agent 里重写的操作，我帮你判断它该不该沉淀成 skill。</div></div><div class="chat-input-row"><textarea data-input="46-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('46-1')}" rows="1" placeholder="例如：部署流程能靠工具直接完成吗？"></textarea><button onclick="sendLLM('46-1')">发送</button></div></div></div>
+      <div id="tab-qna-46-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('46-1')">🔄 换一批</button></div><div class="qna-list" data-qna="46-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 2 ============ -->
+  <div class="card" data-card="46-2">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">一个 skill 到底长什么样？「描述先加载、正文用时才加载」这种「渐进披露」，为什么能省下那么多 context？</div><div class="card-q-hint">提示：想一想——如果 100 个 skill 的正文全都塞进 context，和只塞 100 段一句话描述，token 差多少？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>一个 skill 就是一个含 <strong>SKILL.md</strong> 的文件夹，可能再附脚本、参考文档。SKILL.md 以 YAML frontmatter 开头，必需字段是 <strong>name</strong>（名字）和 <strong>description</strong>（一句话描述何时用）。<strong>渐进披露</strong>（progressive disclosure，把信息分层加载：启动时只预载 name+description，正文等 skill 被触发时才读）是它省 context 的关键——微软官方文档把 Skill 的加载分成「Advertise ≈100 token → Load <5000 token」等阶段（learn.microsoft.com）；Anthropic 官方文档与 agentskills.io 规范给的量级相同（元数据约 100 token/个、正文建议 <5k token），本卡手算走查用示意值 100 / 2,000 token（落在该区间内）、已注明。</div>
+      <div class="content-section"><p>上一张看到 skill 是「怎么做」的容器。这一张拆开它的结构，并算「渐进披露」省多少。</p><p><strong>因为</strong> context 是稀缺资源，不能把每个 skill 的全文都堆进去。<strong>就像</strong>书架上的书：你只把「书名 + 一句话简介」贴墙上，需要哪本再抽哪本出来读，而不是把 100 本书全摊在桌上。<strong>所以</strong>下面算这笔 context 账。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第二笔账：渐进披露省多少 context</div>
+        <div class="step"><div class="step-title">Step 1：skill 的结构一张表</div>
+          <table><tr><th>部分</th><th>内容</th><th>何时加载</th></tr><tr><td>name + description</td><td>名字 + 一句话用途</td><td>启动就载</td></tr><tr><td>body（正文流程）</td><td>怎么做</td><td>触发时载</td></tr><tr><td>scripts / 资源</td><td>可选脚本/文档</td><td>需要时载</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">只有 name+description 常驻，正文和脚本按需加载——这就是「渐进披露」的三层。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：100 个 skill 的 context 账</div>
+          <table><tr><th>方式</th><th>算式</th><th>占用（示意）</th></tr><tr><td>只载描述</td><td>100 × 100</td><td><strong>10,000 token</strong></td></tr><tr><td>全载正文</td><td>100 × 2,000</td><td><strong>200,000 token</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：每个描述 ≈100 token、正文 ≈2,000 token；100 个 skill 只载描述占 10,000，全载正文要 200,000。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：触发后只加载 1 个正文</div>
+          <table><tr><th>情形</th><th>额外加载</th></tr><tr><td>触发 1 个 skill</td><td>+2,000 token（只这 1 个正文）</td></tr><tr><td>其余 99 个</td><td>0（仍只占描述）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">用哪个才加载哪个的正文，剩下 99 个只留 100 token 描述——context 从「全堆」变成「按需抽」。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>渐进披露把「知道有哪些 skill」和「知道 skill 怎么做」分开——前者只要描述（100 个共 10,000 token），后者用到才加载（1 个 2,000 token）。没有它，100 个 skill 的正文 200,000 token 会把 context 直接撑爆；有它，skill 可以装几十个而不拖垮主对话。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','46-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','46-2')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-46-2" class="llm-section"><button class="llm-btn" onclick="startChat('46-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="46-2"><div class="chat-toolbar"><button onclick="copyChat('46-2')">📋 复制对话</button><button onclick="clearChat('46-2')">🗑 清空</button><button onclick="stopLLM('46-2')" id="stop-btn-46-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('46-2')" id="regenerate-btn-46-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="46-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 skill 结构 / 渐进披露有疑问？比如「SKILL.md 的 YAML 要写哪些字段」「描述写多长合适」？<br><br>告诉我你会装多少个 skill，我帮你算渐进披露能省多少 context。</div></div><div class="chat-input-row"><textarea data-input="46-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('46-2')}" rows="1" placeholder="例如：100 个 skill 全载正文要多少 token？"></textarea><button onclick="sendLLM('46-2')">发送</button></div></div></div>
+      <div id="tab-qna-46-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('46-2')">🔄 换一批</button></div><div class="qna-list" data-qna="46-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 3 ============ -->
+  <div class="card" data-card="46-3">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">skill 是 Claude Code 自己的私有东西吗？还是说，它已经变成了谁都能用的开放标准？</div><div class="card-q-hint">提示：想一想——一个文件格式，如果很多家软件都能读、都能用，你手里这份「怎么做」意味着什么？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>Agent Skills 已经<strong>不是</strong> Claude 私有概念。Anthropic 2025 年 10 月随 Claude 首发 skills，2025 年 12 月作为<strong>开放标准</strong>发布（独立 GitHub org 与 agentskills.io 域名）；到 2026 年 10 月 22 日，Anthropic 把标准捐给 Linux Foundation 旗下的 <strong>AAIF</strong>（Agentic AI Foundation，Anthropic / Block / OpenAI 共同创立，也是 MCP 的家）。截至捐赠时已有 <strong>70+ 平台</strong>集成（ChatGPT、Cursor、GitHub Copilot、VS Code），公开发布 <strong>100 万</strong> 个 skill、安装近 <strong>2.8 亿</strong> 次（anthropic.com/news/donating-agent-skills-to-the-agentic-ai-foundation）。</div>
+      <div class="content-section"><p>上一张拆开了 skill 的结构。这一张看它的「身份」：私有还是开放。</p><p><strong>因为</strong>一个知识格式只有在多家工具里通用，你的「怎么做」才不会锁死在某一家。<strong>就像</strong>一个文件格式：如果是某家软件的私有格式，你换软件就废了；如果是开放的 .md，谁都读得开。<strong>所以</strong>下面把这条「从私有到开放」的时间线走一遍。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第三笔账：Agent Skills 从私有到开放</div>
+        <div class="step"><div class="step-title">Step 1：时间线</div>
+          <table><tr><th>时间</th><th>事件</th></tr><tr><td>2025-10</td><td>随 Claude 首发 skills</td></tr><tr><td>2025-12</td><td>作为开放标准发布</td></tr><tr><td>2026-10-22</td><td>捐给 AAIF（社区共治）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">从「Claude 内置」到「开放标准」再到「中立基金会共治」，三步走完。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：开放带来的规模</div>
+          <table><tr><th>指标</th><th>数值</th></tr><tr><td>集成平台</td><td>70+ 个</td></tr><tr><td>公开 skill</td><td>约 100 万个</td></tr><tr><td>累计安装</td><td>约 2.8 亿次</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：累计安装 2.8 亿次 ÷ 100 万个 skill ≈ 280 次/skill。<strong>这是两个总量相除的示意均值，不是官方口径</strong>——官方只给了「100 万个 skill 已发布、近 2.8 亿次安装」，没有 per-skill 平均。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：开放标准意味着什么</div>
+          <table><tr><th>封闭 vs 开放</th><th>你的 skill</th></tr><tr><td>私有格式</td><td>锁死在某一家</td></tr><tr><td>开放标准</td><td>换工具照样跑</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">开放标准让「怎么做」可移植——这是第 47 课要讲的「标准生态」的入场券。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>skill 的价值在「开放」时才真正释放——私有格式让你的流程知识锁死在一家工具里；开放标准（70+ 平台、100 万 skill）让同一份「怎么做」可以在 ChatGPT、Cursor、Copilot 之间迁移。这正是它和第 45 课 rule 的分工：rule 锁「不能变」，skill 存「能变但要做得对」，而且要能随身带走。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','46-3')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','46-3')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-46-3" class="llm-section"><button class="llm-btn" onclick="startChat('46-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="46-3"><div class="chat-toolbar"><button onclick="copyChat('46-3')">📋 复制对话</button><button onclick="clearChat('46-3')">🗑 清空</button><button onclick="stopLLM('46-3')" id="stop-btn-46-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('46-3')" id="regenerate-btn-46-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="46-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 Agent Skills 开放标准有疑问？比如「AAIF 是谁」「70+ 平台具体是哪些」？<br><br>告诉我你在用的 agent 工具，我帮你确认它支不支持 Agent Skills。</div></div><div class="chat-input-row"><textarea data-input="46-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('46-3')}" rows="1" placeholder="例如：Agent Skills 是开放标准吗？"></textarea><button onclick="sendLLM('46-3')">发送</button></div></div></div>
+      <div id="tab-qna-46-3" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('46-3')">🔄 换一批</button></div><div class="qna-list" data-qna="46-3"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 4 ============ -->
+  <div class="card" data-card="46-4">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">skill 和工具（tool）都能「帮 agent 做事」，可它们的分工到底差在哪？为什么不能只靠工具？</div><div class="card-q-hint">提示：想一想「连接」和「知识」两个词——工具连到了什么？skill 存下了什么？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>skill 与 tool 是<strong>两个正交的层</strong>：<strong>tool</strong>（连接层，把「能调用的能力」暴露成函数：输入参数、执行、返回结果，MCP 就是这一层的协议）管「能不能连到某件事」；<strong>skill</strong>（知识层，把「怎么做」的流程与判断写下来）管「会不会做这件事」。一个 skill 内部可以调用工具，但它额外携带「何时用哪个工具、按什么顺序、遇到什么情况怎么办」的程序性知识。</div>
+      <div class="content-section"><p>上一张看到 skill 已是开放标准。这一张把它和工具的分工摆清。</p><p><strong>因为</strong>「连到函数」和「知道怎么做」是两件事。<strong>就像</strong>一台能联网的打印机（工具）连到了打印功能，但「怎么排版、双面还是单面、打坏了怎么办」是操作手册（skill）。<strong>所以</strong>下面用一张表和一次任务的调用次数把两层分开。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第四笔账：连接层 vs 知识层</div>
+        <div class="step"><div class="step-title">Step 1：两层一张表</div>
+          <table><tr><th>层</th><th>管什么</th><th>例子</th></tr><tr><td>tool（连接层）</td><td>能调用的能力</td><td>MCP 的「执行命令」工具</td></tr><tr><td>skill（知识层）</td><td>怎么做的流程</td><td>「部署发布」skill</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">tool 暴露「能做」，skill 写清「怎么做」；skill 内部可以调 tool。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：一个部署任务，用工具要几次「猜」</div>
+          <table><tr><th>方式</th><th>模型要做什么</th></tr><tr><td>只有工具</td><td>自己猜 3 步顺序、试错</td></tr><tr><td>有 skill</td><td>按 1 条写好的流程走</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">只有工具时，模型要自己推「先测还是先部署」这 1 条关键顺序，容易错；skill 把它明确写下来，模型照着走。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：skill 是「用工具的方法」</div>
+          <table><tr><th>关系</th><th>说明</th></tr><tr><td>skill 调 tool</td><td>流程里用工具执行每一步</td></tr><tr><td>tool 不依赖 skill</td><td>工具单独也能被调</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">skill 是「怎么组合工具」的知识，工具是「单个动作」的能力，两者不是替代是互补。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>skill 与 tool 的分工 = <strong>知识层 vs 连接层</strong>——工具把「能力」接进来（MCP 管这层），skill 把「怎么用这套能力」写下来。只有工具，模型每次都要自己推理流程（3 步顺序可能猜错）；有了 skill，流程被明确写下、可复用、可审计（要保证不跑偏仍需 hook 等硬约束）。这也是为什么「多工具」不等于「会做事」。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','46-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','46-4')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-46-4" class="llm-section"><button class="llm-btn" onclick="startChat('46-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="46-4"><div class="chat-toolbar"><button onclick="copyChat('46-4')">📋 复制对话</button><button onclick="clearChat('46-4')">🗑 清空</button><button onclick="stopLLM('46-4')" id="stop-btn-46-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('46-4')" id="regenerate-btn-46-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="46-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 skill vs tool 分工有疑问？比如「skill 里能调 MCP 工具吗」「能不能只用工具不用 skill」？<br><br>告诉我你 agent 的能力是「单个函数」还是「一套流程」，我帮你判断该补哪层。</div></div><div class="chat-input-row"><textarea data-input="46-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('46-4')}" rows="1" placeholder="例如：skill 和 tool 是替代还是互补？"></textarea><button onclick="sendLLM('46-4')">发送</button></div></div></div>
+      <div id="tab-qna-46-4" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('46-4')">🔄 换一批</button></div><div class="qna-list" data-qna="46-4"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 5 ============ -->
+  <div class="card" data-card="46-5">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">skill 和 subagent 都「能干一个子任务」，什么时候该用 skill、什么时候该用 subagent？</div><div class="card-q-hint">提示：回看第 44 课——subagent 的关键词是「隔离」，它有个独立 context；skill 呢，它的流程在哪条线程里跑？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>skill 与 subagent 的分界（承接第 44 课 subagent）：<strong>skill</strong> 的流程在<strong>主对话线程里</strong>展开，你能看到并干预每一步，适合「复用固定流程」；<strong>subagent</strong> 跑在<strong>独立 context 窗口</strong>里，只回传结论，适合「隔离中间过程」。Anthropic 官方一句话：「用 subagent 隔离中间结果，用 skill 让流程在主线程里可看可调」（steering 博客）。</div>
+      <div class="content-section"><p>上一张分清 skill 与 tool。这一张和 subagent 划界：两者都能「做子任务」，但隔离性不同。</p><p><strong>因为</strong>「复用流程」和「隔离过程」是两种需求。<strong>就像</strong>反复用的菜谱（skill）贴在厨房墙上、你照着一步步炒；而「去仓库翻 50 箱货找一样东西」是派个人去（subagent），他回来只报结果。<strong>所以</strong>下面用 context 账把边界算清。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第五笔账：skill vs subagent 怎么选</div>
+        <div class="step"><div class="step-title">Step 1：两者一张表</div>
+          <table><tr><th>项</th><th>skill</th><th>subagent</th></tr><tr><td>跑在哪</td><td>主线程</td><td>独立窗口</td></tr><tr><td>过程可见吗</td><td>可见可调</td><td>只见结论</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">skill 透明、subagent 隔离——这是选型的核心判据。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：复用固定流程，skill 省多少</div>
+          <table><tr><th>方式</th><th>每次成本（示意）</th></tr><tr><td>skill 复用流程</td><td>只载描述 ≈100 token + 正文按需</td></tr><tr><td>subagent 每次开新窗口</td><td>新窗口从零起步：系统提示 + 委派说明，主线程背景要重新写进委派说明</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">固定流程反复用，skill 平时只占描述、用时加载正文；subagent 每次都要新开窗口、把所需背景重新写进委派说明，且过程不可见。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：隔离中间过程，subagent 省多少（承 44 课）</div>
+          <table><tr><th>方式</th><th>主 context 占用（示意）</th></tr><tr><td>读 50 文件全塞主窗口</td><td>50 × 500 = <strong>25,000 token</strong></td></tr><tr><td>subagent 只回结论</td><td><strong>500 token</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">中间过程大、只要结论时用 subagent，省 24,500 token；默认在主线程里跑的 skill 做不到这点（过程全进 context）；Claude Code 里要隔离，可给 skill 设 context: fork，本质是交给 subagent 跑。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>skill 与 subagent 的边界 = <strong>要不要隔离</strong>——复用固定流程用 skill（主线程、可见、省描述成本）；隔离中间过程用 subagent（独立窗口、只回结论、省 24,500 token）。把一个要「翻 50 个文件」的活写进 skill，中间草稿会撑爆主 context；把一个「每次一样的流程」交给 subagent，又要为固定流程每次新开窗口、重写委派说明，过程还看不见。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','46-5')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','46-5')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-46-5" class="llm-section"><button class="llm-btn" onclick="startChat('46-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="46-5"><div class="chat-toolbar"><button onclick="copyChat('46-5')">📋 复制对话</button><button onclick="clearChat('46-5')">🗑 清空</button><button onclick="stopLLM('46-5')" id="stop-btn-46-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('46-5')" id="regenerate-btn-46-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="46-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 skill vs subagent 有疑问？比如「什么时候该委派、什么时候该写 skill」？<br><br>告诉我你的子任务是「固定流程」还是「要看大量中间文件」，我帮你选。</div></div><div class="chat-input-row"><textarea data-input="46-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('46-5')}" rows="1" placeholder="例如：固定流程用 skill 还是 subagent？"></textarea><button onclick="sendLLM('46-5')">发送</button></div></div></div>
+      <div id="tab-qna-46-5" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('46-5')">🔄 换一批</button></div><div class="qna-list" data-qna="46-5"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 6 ============ -->
+  <div class="card" data-card="46-6">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">把前面五张卡合起来看，skill 到底解决了什么？它和 rule、tool 一起，构成了一张什么样的「能力地图」？</div><div class="card-q-hint">提示：工具、skill、rule 各管一个维度——你想想，它们各自管的那个维度分别是什么？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>把 skill 放进整张「外壳能力地图」：<strong>tool</strong>（连接层）管「连」——把能力接进来；<strong>skill</strong>（知识层）管「会」——把「怎么做」存下来、可复用可移植；<strong>rule</strong>（约束层，第 45 课）管「不能变」——把边界锁死。三者正交、各管一维，后面第 47 课再讲它们如何靠 MCP / Agent Skills / A2A 三个开放标准跨平台互通。</div>
+      <div class="content-section"><p>前面五张把 skill 的「为什么需要 / 结构 / 开放 / 与 tool 分工 / 与 subagent 划界」走完。这一张收口。</p><p><strong>因为</strong>单看 skill 只是「一个知识单元」，放进整张地图才有位置。<strong>就像</strong>一个零件单独看没意义，装进整台机器才知道它负责「传动」还是「供电」。<strong>所以</strong>下面把 skill 归位到整张能力地图，并预告后续。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第六笔账：skill 在能力地图里的位置</div>
+        <div class="step"><div class="step-title">Step 1：三件东西各管一维</div>
+          <table><tr><th>件</th><th>管什么</th><th>一句话</th></tr><tr><td>tool（连接层）</td><td>连</td><td>把能力接进来</td></tr><tr><td>skill（知识层）</td><td>会</td><td>把怎么做存下来</td></tr><tr><td>rule（约束层）</td><td>不能变</td><td>把边界锁死</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">「连 / 会 / 不能变」三个正交维度，分别由 tool / skill / rule 各管一维。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：skill 解决的核心问题</div>
+          <table><tr><th>有 skill</th><th>无 skill</th></tr><tr><td>「怎么做」存一次、复用 N 次</td><td>每次重写 prompt</td></tr><tr><td>可移植（70+ 平台）</td><td>锁死一家</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：不用 skill 时 100 次重写共 100 × 300 = 30,000 token 的手写流程；用 skill 后流程只写 1 次，但每次触发仍要加载正文，省下的主要是 100 次重写与走样，而不是这 30,000 token 的 context。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：三个开放标准如何互通（引 47 课）</div>
+          <table><tr><th>标准</th><th>管什么</th><th>哪一课</th></tr><tr><td>MCP</td><td>连（工具/数据）</td><td>第 23 / 47 课</td></tr><tr><td>Agent Skills</td><td>会（程序性知识）</td><td>本课</td></tr><tr><td>A2A</td><td>通（agent 间）</td><td>第 47 课</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">skill 是「会」这个维度的开放标准，与 MCP（连）、A2A（通）构成第 47 课的标准生态。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>skill 单独看是「一个知识单元」，放进整张地图才知道它的位置：<strong>tool 管「连」、skill 管「会」、rule 管「不能变」</strong>——三个正交维度拼出「概率核心 + 确定性外壳」的完整能力。skill 的贡献是把「怎么做」从一次性 prompt 变成可复用、可移植的知识（70+ 平台），这正是下一课「开放标准生态」要接住的线索。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','46-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','46-6')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-46-6" class="llm-section"><button class="llm-btn" onclick="startChat('46-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="46-6"><div class="chat-toolbar"><button onclick="copyChat('46-6')">📋 复制对话</button><button onclick="clearChat('46-6')">🗑 清空</button><button onclick="stopLLM('46-6')" id="stop-btn-46-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('46-6')" id="regenerate-btn-46-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="46-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「能力地图」有疑问？比如「rule / skill / tool 会不会重叠」「标准生态是什么」？<br><br>告诉我你的 agent 现在缺「连 / 会 / 不能变」哪一维，我帮你定位该补哪件。</div></div><div class="chat-input-row"><textarea data-input="46-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('46-6')}" rows="1" placeholder="例如：skill 和 MCP 什么关系？"></textarea><button onclick="sendLLM('46-6')">发送</button></div></div></div>
+      <div id="tab-qna-46-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('46-6')">🔄 换一批</button></div><div class="qna-list" data-qna="46-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <div class="footer-nav">
+    <p style="font-size:14px;">第 46 课完成 · 下一课：第 47 课「标准生态」</p>
+    <a href="#" onclick="switchLesson(47);return false;">进入第 47 课：标准生态 →</a>　·　<a href="#" onclick="switchLesson(45);return false;">← 上一课：Rule 规则</a>
+  </div></div>

@@ -79,9 +79,17 @@ test('sanitizeBody：写死模型与 max_tokens，丢弃客户端的 model / 多
   assert.equal(r.ok, true);
   assert.equal(r.body.model, DEFAULTS.MODEL);
   assert.equal(r.body.max_tokens, DEFAULTS.MAX_TOKENS);
-  assert.equal('stream' in r.body, false);
-  assert.deepEqual(r.body.thinking, { type: 'disabled' });
+  assert.equal(r.body.stream, true);          // 流式由前端显式开启，其余字段照样被丢弃
+  assert.deepEqual(r.body.thinking, { type: 'enabled' });
   assert.deepEqual(r.body.messages, [{ role: 'user', content: 'hi' }]);
+});
+
+test('sanitizeBody：只有布尔 true 才开流式，false / 字符串 / 缺省都不带 stream', () => {
+  const mk = (extra) => sanitizeBody({ messages: [{ role: 'user', content: 'hi' }], ...extra }).body;
+  assert.equal('stream' in mk({}), false);
+  assert.equal('stream' in mk({ stream: false }), false);
+  assert.equal('stream' in mk({ stream: 'true' }), false);
+  assert.equal(mk({ stream: true }).stream, true);
 });
 
 test('联网搜索开启：服务端注入 web_search，max_uses 取配置值，客户端传的 tools 被丢弃', () => {
@@ -100,12 +108,12 @@ test('联网搜索关闭：请求体里没有 tools，即使客户端传了也�
   assert.equal('tools' in r.body, false);
 });
 
-test('默认值符合约定：全站每天 100、单 IP 每天 20、每分钟 5、联网搜索开、最多搜 2 次', () => {
-  assert.equal(DEFAULTS.GLOBAL_PER_DAY, 100);
-  assert.equal(DEFAULTS.PER_IP_PER_DAY, 20);
-  assert.equal(DEFAULTS.PER_IP_PER_MINUTE, 5);
+test('默认值符合约定：全站每天 1000、单 IP 每天 200、每分钟 50、联网搜索开、最多搜 20 次', () => {
+  assert.equal(DEFAULTS.GLOBAL_PER_DAY, 1000);
+  assert.equal(DEFAULTS.PER_IP_PER_DAY, 200);
+  assert.equal(DEFAULTS.PER_IP_PER_MINUTE, 50);
   assert.equal(DEFAULTS.WEB_SEARCH, true);
-  assert.equal(DEFAULTS.WEB_SEARCH_MAX_USES, 2);
+  assert.equal(DEFAULTS.WEB_SEARCH_MAX_USES, 20);
 });
 
 test('sanitizeBody：拒绝非法输入', () => {

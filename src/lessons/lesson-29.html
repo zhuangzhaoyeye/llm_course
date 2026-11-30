@@ -3,7 +3,7 @@
 
   <div class="lesson-intro">
     <h2>第 29 课：自主研究全景与自主度分级</h2>
-    <p class="subtitle">前 28 课我们把一个 Agent"造出来、接上工具、记住知识、会规划、能训练、可上线"。这一课翻到新的一页——第五部分，问一个更远的问题：<strong>AI 能不能自己做研究？做到哪一步了？哪里还不可信？</strong>我们不看发布会上的 demo，而是把它拆成一条<strong>可测的流水线</strong>：先用公开竞赛的奖牌率给一个硬读数，再把"科研"拆成五条必须成立的工作流条件，然后拿出一把 L1–L5 的自主度尺子定位今天的位置，接着说清哪个领域更可信、它和我们前 9 课学的 Agent 差在哪，最后落到三条可测性判据，教你在几分钟内识破"演示级"产品。</p>
+    <p class="subtitle">前 28 课我们把一个 Agent"造出来、接上工具、记住知识、会规划、能训练、可上线"。这一课翻到新的一页——第五部分，问一个更远的问题：<strong>AI 能不能自己做研究？做到哪一步了？哪里还不可信？</strong>我们不看发布会上的 demo，而是把它拆成一条<strong>可测的流水线</strong>：先用公开竞赛的奖牌率给一个硬读数，再把"科研"拆成五条反复出现的工作流条件，然后拿出一把 L1–L5 的自主度尺子定位今天的位置，接着说清哪个领域更可信、它和我们前 9 课学的 Agent 差在哪，最后落到三条可测性判据，教你在几分钟内识破"演示级"产品。</p>
 
     <div class="lesson-goal">
       <div class="goal-label">🎯 学完这 6 步你将能够：</div>
@@ -17,7 +17,7 @@
         <div class="roadmap-arrow">↓</div>
         <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">既然「<b>先要一个硬读数</b>」，可奖牌率只反映终点，<strong>所以</strong>得把"科研"拆成五步流水线：文献锚定 / 假设与规划 / 实验与工具 / 反馈与验证 / 报告与传播——每一步都要真的烧掉 <b>flops</b>（浮点运算量，用来衡量算力消耗）与机时，断一环整条就废，<b>MLE-bench</b> 的奖牌率也就上不去。<b class="rn-key">先拆成可测的流水线</b>。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">既然「<b>先拆成可测的流水线</b>」，<strong>这就要求</strong>一把尺子量它能不看人跑多久、跨多少个上下文窗口——于是有了 <b>L1–L5</b> 自主度分级；前沿站在 L4，L5 仍是构想。<b class="rn-key">得有一把自主度的尺子</b>。</span></div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">既然「<b>先拆成可测的流水线</b>」，<strong>这就要求</strong>一把尺子量它能自己决定什么、能不看人跑多久——于是有了 <b>L1–L5</b> 自主度分级；前沿站在 L4，L5 仍是构想。<b class="rn-key">得有一把自主度的尺子</b>。</span></div>
         <div class="roadmap-arrow">↓</div>
         <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">既然「<b>得有一把自主度的尺子</b>」，<strong>那么</strong>同一级在不同领域含义不同——<strong>所以</strong>还得看这个领域能不能真的执行、能不能便宜地验证——这就决定 <b>L1–L5</b> 里同一级在两边能走多远，即域条件性（domain-conditioned autonomy ceiling）。<b class="rn-key">还要看领域可不可信</b>。</span></div>
         <div class="roadmap-arrow">↓</div>
@@ -62,20 +62,20 @@
   <div class="card" data-card="29-2">
     <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">做研究这件事，到底哪几步是必须的？</div><div class="card-q-hint">提示：把"科研"当成一条流水线拆开，看看哪一步断了整条就废。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>综述《AutoResearch AI》（Tie 等，arXiv:2605.23204）把科研自动化拆成<strong>五条反复出现的工作流条件</strong>：文献锚定、假设生成与规划、实验与工具使用、反馈·验证·评审、报告与知识传播。任一条断了，整条闭环就合不上。</div>
+      <div class="card-bg"><div class="bg-label">知识背景</div>综述《AutoResearch AI》（Tie 等，arXiv:2605.23204）把科研自动化拆成<strong>五条反复出现的工作流条件</strong>：文献锚定、假设生成与规划、实验与工具使用、反馈·验证·评审、报告与知识传播。缺哪一条，就意味着那个阶段缺失；它是否致命，取决于任务本身与有没有替代路径。</div>
       <div class="content-section"><p>上一张卡片用 MLE-bench 给出了"最后做没做成"的读数。可奖牌率只反映终点，看不出中间<strong>哪一环</strong>出的问题。</p><p><strong>所以</strong>要把科研当成一条流水线拆开。<strong>就像</strong>做饭：买菜、定菜谱、开火、尝味道、端上桌——少了"尝味道"这步，端上桌才发现整锅咸了。<strong>这就要求</strong>先列出真实研究反复出现的五条工作流条件。</p></div>
       <div class="calc-block">
         <div class="label">🧮 第二笔账：五步流水线与断一环的代价</div>
-        <div class="step"><div class="step-title">Step 1：五条必须成立的工作流条件</div>
+        <div class="step"><div class="step-title">Step 1：五条反复出现的工作流条件</div>
           <table><tr><th>环节</th><th>干什么</th><th>断了会怎样</th></tr><tr><td>文献锚定</td><td>把已有工作找全、判断新旧</td><td>做了别人做过的</td></tr><tr><td>假设与规划</td><td>产生可检验的假设与计划</td><td>不知道要做啥</td></tr><tr><td>实验与工具</td><td>写代码、跑实验</td><td>想法停在纸上</td></tr><tr><td>反馈与验证</td><td>判断结果可不可信</td><td>结果不知真假</td></tr><tr><td>报告与传播</td><td>写成可读的报告</td><td>结论传不出去</td></tr></table>
           <div class="step-desc" style="margin-top:4px;">算术无关的一条拆解：五条不是"知识点分类"，而是一条闭环的五个断面——上一步的产出是下一步的输入，缺一条后面就接不上。</div>
         </div>
         <div class="step"><div class="step-title">Step 2：一步占多少成本（示意）</div>
           <table><tr><th>环节</th><th>成本占比（示意，需人工核实）</th></tr><tr><td>文献锚定</td><td>15%</td></tr><tr><td>假设与规划</td><td>15%</td></tr><tr><td>实验与工具</td><td>45%</td></tr><tr><td>反馈与验证</td><td>20%</td></tr><tr><td>报告与传播</td><td>5%</td></tr><tr><td>合计</td><td><strong>100%</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：15 + 15 + 45 + 20 + 5 = <strong>100</strong>（示意值，非论文读数）。实验最贵，但"验证"决定了前面 80% 的钱有没有白花。</div>
+          <div class="step-desc" style="margin-top:4px;">算术：15 + 15 + 45 + 20 + 5 = <strong>100</strong>（示意值，非论文读数）。实验最贵，但"验证"决定了前面 75%（15 + 15 + 45）的钱有没有白花。</div>
         </div>
         <div class="step"><div class="step-title">Step 3：跳过验证到底省不省钱</div>
-          <table><tr><th>项</th><th>数值（示意）</th><th>说明</th></tr><tr><td>跳过"反馈与验证"省下</td><td>20%</td><td>少花这部分成本</td></tr><tr><td>由此需要返工的产物</td><td>30%</td><td>结果不可信要重做</td></tr><tr><td>净亏</td><td>30% − 20% = <strong>10 个百分点</strong></td><td>省小赔大</td></tr></table>
+          <table><tr><th>项</th><th>数值（示意，均按占总成本计）</th><th>说明</th></tr><tr><td>跳过"反馈与验证"省下</td><td>20%</td><td>少花这部分成本</td></tr><tr><td>返工补回</td><td>约 30%</td><td>假设三成产物要重做、重做成本≈原成本</td></tr><tr><td>总成本变化</td><td>−20% + 30% ≈ <strong>+10%</strong></td><td>省小赔大</td></tr></table>
           <div class="step-desc" style="margin-top:4px;">算术：0.30 − 0.20 = <strong>0.10</strong>。省下 20% 的验证成本，却换来 30% 返工——账是负的。（示意，需人工核实。）</div>
         </div>
       </div>
@@ -100,7 +100,7 @@
         </div>
         <div class="step"><div class="step-title">Step 2：两个维度的量化（综述口径）</div>
           <table><tr><th>系统</th><th>级别</th><th>连续动作数</th><th>完成率</th></tr><tr><td>Claude Code（默认）</td><td>L3</td><td>15–60</td><td>60–75%</td></tr><tr><td>SWE-Agent</td><td>L4</td><td>30–150</td><td>12–53%</td></tr><tr><td>AI Scientist</td><td>L4</td><td>100–500</td><td>40–60%</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：从 L3 的 15–60 到 L4 的 100–500，动作跨度约 100 ÷ 15 ≈ <strong>6.7×</strong> 到 500 ÷ 60 ≈ <strong>8.3×</strong>（取综述区间端点，示意）。级别越高，能连续自主的动作越多。</div>
+          <div class="step-desc" style="margin-top:4px;">算术：从 L3 的 Claude Code（15–60）到 L4 的 AI Scientist（100–500），动作跨度约 100 ÷ 15 ≈ <strong>6.7×</strong> 到 500 ÷ 60 ≈ <strong>8.3×</strong>（取综述区间端点，示意）。级别越高，能连续自主的动作越多。</div>
         </div>
         <div class="step"><div class="step-title">Step 3：今天站在第几级</div>
           <table><tr><th>结论</th><th>依据</th></tr><tr><td>前沿系统普遍 L4</td><td>综述对 17 个系统的六维分析</td></tr><tr><td>L5 仍是构想</td><td>能自定议程的系统尚未出现</td></tr><tr><td>已到第 <strong>4</strong> 级</td><td>5 级里站在第 4 级</td></tr></table>
@@ -118,20 +118,20 @@
   <div class="card" data-card="29-4">
     <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">同一个自主级别，做 ML 研究和做生物研究，能不能走到同样的深度？差在哪些条件上？</div><div class="card-q-hint">提示：看两件事：实验能不能自动执行、结果能不能很快验证。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>AutoResearch 综述（Tie 等，arXiv:2605.23204）提出"<strong>域条件性</strong>"（domain-conditioned autonomy ceiling）：计算与形式科学最容易闭环，实验类学科受物理与安全约束，自动化天花板更低。它的判断依据是四个条件：<strong>可执行、反馈快、可复现、伦理约束小</strong>。</div>
+      <div class="card-bg"><div class="bg-label">知识背景</div>AutoResearch 综述（Tie 等，arXiv:2605.23204）提出"<strong>域条件性</strong>"（domain-conditioned autonomy ceiling）：计算与形式科学最容易闭环，实验类学科受物理与安全约束，自动化天花板更低。原文的判据是：研究产物结构化、可执行、能快速验证时更可信，依赖具身实验、延迟验证、异质证据、伦理约束或机构问责时受限；本课把它归纳为四个条件：<strong>可执行、反馈快、可复现、伦理约束小</strong>。</div>
       <div class="content-section"><p>上一张卡片把自主度分成 L1–L5。但同一个级别在不同领域含义不同——同样是 L4，做 ML 和做生物能走到的深度差很远。</p><p><strong>所以</strong>要引入"域条件性"（domain-conditioned autonomy ceiling，指一个领域本身允许自动化走到多高）。<strong>就像</strong>在厨房做菜 vs 在野外做菜：厨房里调料随时可尝、可回锅；野外要先找食材、等天气，做完才发现不对也没法重来。</p></div>
       <div class="calc-block">
         <div class="label">🧮 第四笔账：领域条件决定天花板</div>
         <div class="step"><div class="step-title">Step 1：四个决定可信度的条件</div>
           <table><tr><th>条件</th><th>含义</th></tr><tr><td>可执行</td><td>实验能不能在计算机内自动跑</td></tr><tr><td>反馈快</td><td>结果多久能拿到（分钟级还是月级）</td></tr><tr><td>可复现</td><td>换台机器能不能得到同样结果</td></tr><tr><td>伦理约束小</td><td>是否涉及人体、安全等不可逆后果</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术无关的一条拆解：四个条件里任一条差，闭环就会在那一环断掉——"域条件性"本质是这四项的合取。其中"伦理约束小"是一个<strong>否决项</strong>：一旦不满足（涉及人体、安全等不可逆后果），直接判不可行，因此不参与后面的均值打分——均值只取前三条可量化的条件。</div>
+          <div class="step-desc" style="margin-top:4px;">算术无关的一条拆解：前三个条件按 0–1 打分后求均值；"伦理约束小"单独把关，不计入均值——涉及人体、安全等不可逆后果时，自动化上限会显著下降，但并非一刀切不可行，要按具体流程与监管判断。</div>
         </div>
         <div class="step"><div class="step-title">Step 2：两个领域逐条打分（示意）</div>
           <table><tr><th>条件</th><th>ML 研究（示意）</th><th>生物研究（示意）</th></tr><tr><td>可执行（计算机内跑）</td><td>1.0</td><td>0.4</td></tr><tr><td>反馈快（分钟—小时级）</td><td>0.9</td><td>0.3</td></tr><tr><td>可复现</td><td>0.9</td><td>0.4</td></tr><tr><td>均值</td><td><strong>0.93</strong></td><td><strong>0.37</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：(1.0 + 0.9 + 0.9) ÷ 3 ≈ <strong>0.93</strong>，(0.4 + 0.3 + 0.4) ÷ 3 ≈ <strong>0.37</strong>；0.93 ÷ 0.37 ≈ <strong>2.5×</strong>（示意打分，非论文读数，需人工核实）。均值只对可执行 / 反馈快 / 可复现三项取——第四条"伦理约束小"是否决项（见 Step1），不计入均值。</div>
+          <div class="step-desc" style="margin-top:4px;">算术：(1.0 + 0.9 + 0.9) ÷ 3 ≈ <strong>0.93</strong>，(0.4 + 0.3 + 0.4) ÷ 3 ≈ <strong>0.37</strong>；0.93 ÷ 0.37 ≈ <strong>2.5×</strong>（示意打分，非论文读数，需人工核实）。均值只对可执行 / 反馈快 / 可复现三项取——第四条"伦理约束小"单独把关（见 Step1），不计入均值。</div>
         </div>
         <div class="step"><div class="step-title">Step 3：闭环断在哪一环</div>
-          <table><tr><th>环节</th><th>ML 研究</th><th>生物研究</th></tr><tr><td>跑实验</td><td>计算机内自动</td><td>需湿实验 / 人体</td></tr><tr><td>拿反馈</td><td>分钟—小时</td><td>周—月</td></tr><tr><td>同样跑 <strong>30</strong> 天</td><td>可迭代很多轮</td><td>可能不到 1 轮</td></tr></table>
+          <table><tr><th>环节</th><th>ML 研究</th><th>生物研究</th></tr><tr><td>跑实验</td><td>计算机内自动</td><td>需湿实验 / 人体</td></tr><tr><td>拿反馈</td><td>分钟—小时</td><td>周—月</td></tr><tr><td>同样跑 <strong>30</strong> 天</td><td>可迭代很多轮</td><td>约 1 轮</td></tr></table>
           <div class="step-desc" style="margin-top:4px;">算术：把两者换算到同一单位——生物一轮约 <strong>30</strong> 天 = 30 × 24 × 60 = <strong>43,200</strong> 分钟；若 ML 单轮按小时级（约 60 分钟）计，同样 30 天里 ML 能跑的轮数约为生物的 43,200 ÷ 60 = <strong>720×</strong>（示意）。反馈越慢，同一窗口里能迭代的轮数越少，闭环就断在"验证"这一环。</div>
         </div>
       </div>

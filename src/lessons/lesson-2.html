@@ -233,7 +233,7 @@
         <div class="anim-stage"><canvas id="animCanvas"></canvas></div>
         <div class="anim-caption" id="animCaption"></div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 残差 + LayerNorm = 深度训练的基石</div><p>没有残差：24 层梯度衰减 98%，浅层几乎学不到。没有 LayerNorm：24 层梯度放大 2.6e6 倍，数值爆炸。两者配合让 6 层、24 层甚至 96 层都能稳定训练——这是 Transformer 从 6 层扩展到千亿参数的前提。</p></div>
+      <div class="highlight-box"><div class="label">🎯 残差 + LayerNorm = 深度训练的基石</div><p>没有残差：24 层梯度衰减 98%，浅层几乎学不到。残差让激活与梯度的尺度随深度累积；LayerNorm 把每层激活拉回 O(1) 以稳定优化。右表的 2.6e6 是<strong>刻意构造的示意</strong>，不是「没有 LayerNorm 的必然结果」。两者配合让 6 层、24 层乃至上百层都能稳定训练——这是 Transformer 从 6 层扩展到千亿参数的前提。</p></div>
 
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','2-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','2-4')">🤔 你可能还想问</button></div>
       <div id="tab-ai-2-4" class="llm-section"><button class="llm-btn" onclick="startChat('2-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="2-4"><div class="chat-toolbar"><button onclick="copyChat('2-4')">📋 复制对话</button><button onclick="clearChat('2-4')">🗑 清空</button><button onclick="stopLLM('2-4')" id="stop-btn-2-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('2-4')" id="regen-btn-2-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="2-4"><div class="chat-msg assistant"><div class="role-label">AI 助教</div><div class="msg-content">👋 对这张卡片有疑问？我会用具体数字和计算例子来回答。</div></div></div><div class="chat-input-row"><textarea data-input="2-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('2-4')}" rows="1" placeholder="例如：帮我用具体数字走一遍…"></textarea><button onclick="sendLLM('2-4')">发送</button></div></div></div>

@@ -68,7 +68,7 @@
         <div class="label">🧮 完整走查："打"在位置 1 vs 位置 3，旋转后模型自己就能看出区别</div>
         <div class="step"><div class="step-title">Step 1：两个位置的"打"向量 + 各自旋转角</div>
           <table><tr><th></th><th>原始向量（取前2维）</th><th>旋转角（位置×角速度）</th></tr><tr><td>位置1的"打"</td><td>[0.8, 0.6]</td><td>θ₁ = 1×0.01 = <strong>0.01 rad</strong></td></tr><tr><td>位置3的"打"</td><td>[0.8, 0.6]</td><td>θ₃ = 3×0.01 = <strong>0.03 rad</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">为便于手算，这里把角速度固定为 0.01 rad/step（位置差 100 步才转 1 rad，约 57°）；真实 RoPE 是分维多频——每维角速度 ω_i = 1/10000^(2i/d)，从高频≈1 到低频≈1/10000 不等（公式见本课 L2-C2）。此处单一 0.01 仅为示意。</div>
+          <div class="step-desc" style="margin-top:4px;">为便于手算，这里把角速度固定为 0.01 rad/step（位置差 100 步才转 1 rad，约 57°）；真实 RoPE 是分维多频——每维角速度 ω_i = 1/10000^(2i/d)，从高频≈1 到低频≈1/10000 不等（公式见第 2 课 Card 5）。此处单一 0.01 仅为示意。</div>
         </div>
         <div class="step"><div class="step-title">Step 2：旋转计算（cos(0.01)≈0.99995, sin(0.01)≈0.0100）</div>
           <table><tr><th></th><th>x' = x·cosθ - y·sinθ</th><th>y' = y·cosθ + x·sinθ</th></tr><tr><td>位置1旋转后</td><td>0.8×0.99995 - 0.6×0.0100 = 0.79996 - 0.006 = <strong>0.794</strong></td><td>0.6×0.99995 + 0.8×0.0100 = 0.59997 + 0.008 = <strong>0.608</strong></td></tr><tr><td>位置3旋转后</td><td>0.8×0.99955 - 0.6×0.0300 = 0.79964 - 0.018 = <strong>0.782</strong></td><td>0.6×0.99955 + 0.8×0.0300 = 0.59973 + 0.024 = <strong>0.624</strong></td></tr></table>
@@ -133,7 +133,7 @@
   <div class="card" data-card="3-4">
     <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">LayerNorm 的"减均值"和 ReLU 的"负值截断"——这两个操作能不能砍？怎么砍？</div><div class="card-q-hint">提示：先分别问一句——LayerNorm 的"减均值"和 ReLU 的"负值截断"，各自究竟改变了向量的什么？少了这一步，谁受影响最大？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div><strong>RMSNorm</strong> = Root Mean Square Layer Normalization（Zhang &amp; Sennrich, 2019）：砍掉 LayerNorm 的"减均值"，只保留缩放。这里要说清一个常见误传：<strong>LayerNorm 是逐 token 在特征维上归约，本不需要跨卡通信</strong>——当年被批评"要跨 GPU 同步统计量"的其实是 <strong>BatchNorm</strong>（按批次维统计）。RMSNorm 的收益来自少算"减均值/中心化"这一步，论文实测运行时间降低 7%~64%。Llama、T5、PaLM 使用 RMSNorm。<br><strong>SwiGLU</strong> = Swish-Gated Linear Unit（Shazeer, Google, 2020）：用门控替代单激活——多出一个"阀门"分支，让每一维的信息通过量由数据自己决定（它的算式、以及它为什么让 FFN 的中间维变成 11008 这种"怪数字"，放在第 5 课逐层解剖时算）。GLU 门控思想源自 Dauphin et al.（2017）。</div>
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>RMSNorm</strong> = Root Mean Square Layer Normalization（Zhang &amp; Sennrich, 2019）：砍掉 LayerNorm 的"减均值"，只保留缩放。这里要说清一个常见误传：<strong>LayerNorm 是逐 token 在特征维上归约，本不需要跨卡通信</strong>——当年被批评"要跨 GPU 同步统计量"的其实是 <strong>BatchNorm</strong>（按批次维统计）。RMSNorm 的收益来自少算"减均值/中心化"这一步，论文实测运行时间降低 7%~64%。Llama、T5 使用 RMSNorm；PaLM 用的是 LayerNorm（Pre-LN、无 bias）。<br><strong>SwiGLU</strong> = Swish-Gated Linear Unit（Shazeer, Google, 2020）：用门控替代单激活——多出一个"阀门"分支，让每一维的信息通过量由数据自己决定（它的算式、以及它为什么让 FFN 的中间维变成 11008 这种"怪数字"，放在第 5 课逐层解剖时算）。GLU 门控思想源自 Dauphin et al.（2017）。</div>
 <div class="content-section"><p>上一张卡片我们用 GQA 省了 KV Cache 的 75% 显存。现在解决两个计算瓶颈：<strong>归一化层太慢、激活函数丢信息。</strong></p></div>
       <div class="calc-block">
         <div class="label">🧮 改造一：砍掉 LayerNorm 的"减均值"，变为 RMSNorm</div>
@@ -177,7 +177,7 @@
         <div class="step"><div class="step-title">Step 1：Post-Norm（原始 Transformer）——Norm 在残差出口</div>
           <div class="step-desc">x_{l+1} = Norm(x_l + F(x_l))——做完 Attention 再 Norm，Norm 堵在了梯度回传的路上。</div>
           <table><tr><th>层数</th><th>梯度累积（示意：每层乘 0.5）</th></tr><tr><td>第 1 层</td><td>0.5</td></tr><tr><td>第 4 层</td><td>0.5⁴ = 0.0625</td></tr><tr><td>第 12 层（BERT）</td><td>0.5¹² ≈ <strong>0.00024</strong></td></tr><tr><td>第 24 层</td><td>0.5²⁴ ≈ <strong>5.9 × 10⁻⁸</strong>（几乎为零）</td></tr><tr><td style="color:#ef4444;">第 32 层</td><td style="color:#ef4444;">0.5³² ≈ <strong>2.3 × 10⁻¹⁰</strong>（彻底为零，训不动）</td></tr></table>
-          <div class="step-desc" style="color:#ef4444;font-weight:600;margin-top:4px;">这就是 BERT 做到 24 层就到头的根本原因——再深梯度就"饿死在半路"了。</div>
+          <div class="step-desc" style="color:#ef4444;font-weight:600;margin-top:4px;">Post-Norm 在 24 层之后需要极小心地调 warmup 与学习率；BERT-large 取 24 层是设计选择，不能反推「24 层是梯度决定的物理上限」（同卡追问 3 的 DeepNorm 能把 Post-Norm 训到 1000 层）。</div>
         </div>
         <div class="step"><div class="step-title">Step 2：Pre-Norm（现代 Llama）——Norm 在残差入口</div>
           <div class="step-desc">x_{l+1} = x_l + F(Norm(x_l))——先 Norm 再 Attention，梯度通过残差连接直通底层，不经过 Norm。</div>
@@ -223,7 +223,7 @@
         <tr><th>Norm 位置</th><td>Post-Norm</td><td><span class="winner">Pre-Norm</span></td><td>梯度不再衰减 (0.5³²→1³²)，可堆 80 层 vs 24 层</td></tr>
       </table>
       <div class="step-desc" style="margin-top:4px;">注：表中 KV Cache 的 512MB→128MB 按「32 头 / 128 维 / 32 层 / 1024 token」口径计算；Card 3 的入门例子用小配置（4 头 / 64 维 / 8 层），两处基础量不同。</div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>这些改造不是"锦上添花"——GQA 没有的话 70B 模型推理根本跑不动显存，Pre-Norm 没有的话 32 层以上就训不动。它们是现代 LLM 的<strong>生存必需品</strong>，不是优化项。</p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>这些改造不是"锦上添花"——GQA 把 70B 的 KV Cache 压到约 1/4；没有它，70B 在同样卡数下只能服务更短的并发或上下文，Pre-Norm 没有的话 32 层以上就训不动。它们是现代 LLM 的<strong>生存必需品</strong>，不是优化项。</p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','3-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','3-6')">🤔 你可能还想问</button></div>
       <div id="tab-ai-3-6" class="llm-section"><button class="llm-btn" onclick="startChat('3-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="3-6"><div class="chat-toolbar"><button onclick="copyChat('3-6')">📋 复制对话</button><button onclick="clearChat('3-6')">🗑 清空</button><button onclick="stopLLM('3-6')" id="stop-btn-3-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('3-6')" id="regen-btn-3-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="3-6"><div class="chat-msg assistant"><div class="role-label">AI 助教</div><div class="msg-content">👋 对这张卡片有疑问？我会用<strong>具体数字和计算例子</strong>来回答。</div></div></div><div class="chat-input-row"><textarea data-input="3-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('3-6')}" rows="1" placeholder="输入你的问题…"></textarea><button onclick="sendLLM('3-6')">发送</button></div></div></div>
       <div id="tab-qna-3-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('3-6')">🔄 换一批</button></div><div class="qna-list" data-qna="3-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>

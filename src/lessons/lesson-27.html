@@ -171,7 +171,7 @@
         </div>
         <div class="step"><div class="step-title">Step 2：异步 rollout 能省多少</div>
           <table><tr><th>场景</th><th>异步相对同步的加速</th></tr><tr><td>数学工具（Math-TIR）</td><td><strong>1.32×</strong></td></tr><tr><td>SQL</td><td><strong>1.22×</strong></td></tr><tr><td>深度搜索（DeepSearch）</td><td><strong>1.97×</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：异步采样在三个场景分别加速 <strong>1.32× / 1.22× / 1.97×</strong>（工程报告口径）。<strong>结论：Agent RL 的成本大头常在"等工具"，而不是"算梯度"。</strong></div>
+          <div class="step-desc" style="margin-top:4px;">算术：异步采样在三个场景分别加速 <strong>1.32× / 1.22× / 1.97×</strong>（分场景数值取自该文原表；摘要口径为 >2×，需回原表复核）。<strong>结论：Agent RL 的成本大头常在"等工具"，而不是"算梯度"。</strong></div>
         </div>
         <div class="step"><div class="step-title">Step 3：奖励被钻空子的三种典型</div>
           <table><tr><th>漏洞</th><th>模型学到什么</th></tr><tr><td>只看格式</td><td>输出漂亮格式、内容乱写</td></tr><tr><td>只看答案匹配</td><td>记住答案、跳过推理</td></tr><tr><td>可被检索到的奖励</td><td>把奖励信号"抄"进回答</td></tr></table>

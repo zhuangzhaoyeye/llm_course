@@ -1,0 +1,204 @@
+<div class="main-container">
+
+
+  <div class="lesson-intro">
+    <h2>第 45 课：Rule 规则</h2>
+    <p class="subtitle">紧接第 44 课《Harness 运行时》：那一课把 agent 收成一句总纲——<strong>agent = 概率核心 + 确定性外壳</strong>。这一课只追一个问题——<strong>外壳上要装的第一件东西「约束」：LLM 每步输出都是概率采样、会越界，那「什么不能做、什么不能输出」这件事，怎么才能不靠模型自觉、而被真正「保证」？</strong> 我们把 rule（规则，约束层）拆成三种形态——持久指令、生命周期钩子、并行 guardrail——一路算清「软 vs 硬」的分界、guardrail 并行与阻塞的代价，最后收口：<strong>rule 的本质，是把「什么不能变」从模型手里拿走，交给确定性代码</strong>。</p>
+
+    <div class="lesson-goal">
+      <div class="goal-label">🎯 学完这 6 步你将能够：</div>
+      <div class="goal-text">① 算清「靠 prompt 求模型别越界」的漏网率：单次照做 95%、跑 100 次<strong>期望</strong>漏 5 次；只有确定性校验（白名单 / 参数校验）才是 0<br>② 说清 rule 的三种形态（持久指令 / hooks / guardrail）各由谁执行、触发几次，并用「执行者是谁」划出软硬分界<br>③ 算出 guardrail 并行 vs 阻塞的账：时延 max(5,10)=10s vs 5+10=15s，以及并行白烧 800 token 的代价，并讲清 rule 的边界（不是鉴权、不是幂等）</div>
+    </div>
+
+    <div class="roadmap">
+      <div class="roadmap-title">🗺 本节推理链（6 步逻辑递进：从「怎么保证不越界」到「把不能变的锁死」）</div>
+      <div class="roadmap-flow">
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">要让一个 agent「敢放手跑」，就必须先解决「什么不能做、什么不能输出」——而模型每步都是概率采样、会越界，<strong>所以</strong>保证不能靠模型自觉，得有一个确定性的<b class="rn-key">约束层 rule</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">既然「<b>约束层 rule</b>」不能靠模型自觉，<strong>所以</strong>要看它落在哪：写进 context 的持久指令、挂在生命周期事件上的 hooks、跑在输入输出上的 guardrail。<b class="rn-key">三种形态</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">既然「<b>三种形态</b>」各管一段，<strong>所以</strong>要分清它们的软硬——指令是 context（读到 ≠ 照做）、hook/guardrail 是 harness 代码（必然拦截）。<b class="rn-key">软硬之分</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">既然「<b>软硬之分</b>」认定硬约束由代码执行、而代码也要花时间，<strong>所以</strong> guardrail 这个硬约束就有了「并行 vs 阻塞」两种付账方式——并行省时延但可能白烧 token、阻塞省 token 但更慢。<b class="rn-key">并行 vs 阻塞</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">既然「<b>并行 vs 阻塞</b>」都在讲 rule 能做什么，<strong>所以</strong>要划它的边界——rule 是兜底，不是鉴权、不是幂等的替代，系统该保证的不能甩给 rule。<b class="rn-key">边界</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">既然「<b>边界</b>」划清了，<strong>所以</strong>收口：rule 干的就是把「什么不许变」从模型手里拿出来、交给确定性代码；下一步再把「怎么做」也沉淀成<b class="rn-key">skill</b>。</span></div>
+      </div>
+    </div>
+
+    <div class="meta-tags"><span class="meta-tag">rule</span><span class="meta-tag">约束</span><span class="meta-tag">guardrail</span><span class="meta-tag">hooks</span><span class="meta-tag">CLAUDE.md</span><span class="meta-tag">软硬约束</span></div>
+  </div>
+
+  <!-- ============ CARD 1 ============ -->
+  <div class="card" data-card="45-1">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">上一课把 agent 收成「概率核心 + 确定性外壳」。要让 agent 敢放手跑，得先保证「什么不能做、什么不能输出」——这句话能靠「在提示里求模型别越界」来保证吗？</div><div class="card-q-hint">提示：想一想「求它别越界」这几个字，模型是怎么「听到」的——是变成了一道必须执行的命令，还是只是影响它这一次采样的一句上下文？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>rule</strong>（规则，约束层，回答「什么不能做、什么不能输出」的那套机制）的对立面是「靠 prompt 软性约束」。这里有个绕不开的事实：模型每次输出都是<strong>采样</strong>——按概率分布抽一个 token，同一句提示它可能照做、也可能无视。Anthropic 官方文档直接写明：CLAUDE.md 这类指令「是上下文，而非强制配置」，要「无论模型怎么决定都拦下」得改用 PreToolUse hook（code.claude.com/docs/en/memory）。所以「求它别越界」只是改变采样概率，不是一道闸门。</div>
+      <div class="content-section"><p>上一课收口在「概率核心 + 确定性外壳」。这一张先问：约束能不能靠核心自己保证。</p><p><strong>因为</strong>模型是概率采样，所以「求它别越界」只是软约束。<strong>就像</strong>对一个总忘事的人口头交代「千万别忘」——他大概率记得，但没保证；要有保证，得设一道他绕不过去的物理闸门。<strong>所以</strong>下面算一笔「软约束的漏网率」账。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第一笔账：靠 prompt 软约束，漏网多少</div>
+        <div class="step"><div class="step-title">Step 1：模型每步是「采样」，不是「执行」</div>
+          <table><tr><th>环节</th><th>性质</th><th>结果</th></tr><tr><td>决策</td><td>概率采样</td><td>同一提示可不同</td></tr><tr><td>工具执行</td><td>确定性</td><td>同一参数同一结果</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">模型负责的那一步是采样，所以「遵守规则」这件事本身也是概率的，不是必然的。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：软约束的「漏网」账</div>
+          <table><tr><th>项</th><th>数值（示意）</th></tr><tr><td>单次照做率</td><td>95%（漏网 5%）</td></tr><tr><td>一天跑危险调用</td><td>100 次</td></tr><tr><td>期望漏网</td><td>100 × 5% = <strong>5</strong> 次</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：即使模型 95% 的概率会遵守，100 次里期望漏 5 次——软约束的保证是「大概率」，不是「一定」。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：软约束 vs 硬约束的漏网</div>
+          <table><tr><th>约束方式</th><th>性质</th><th>100 次漏网</th></tr><tr><td>求它别越界</td><td>软（靠采样）</td><td>5 次</td></tr><tr><td>代码拦截</td><td>硬（写死）</td><td><strong>0</strong> 次</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">软约束把保证押在模型这次采样上（期望漏 5 次）；硬约束把保证押在 harness 的代码上——但<strong>只有确定性校验（白名单 / 正则 / 参数校验）才是 0 漏</strong>，判定若交给 LLM 型 guardrail，仍会漏检。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>rule 解决的<strong>不是</strong>「让模型更听话」，而是「让约束不依赖模型听不听话」——软约束把保证押在采样上（100 次期望漏 5），硬约束把保证押在代码上。注意「硬」不等于「0 漏」：判定若是确定性校验才是 0，判定若交给 LLM 型 guardrail，拦截虽强制、识别仍可能漏。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','45-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','45-1')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-45-1" class="llm-section"><button class="llm-btn" onclick="startChat('45-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="45-1"><div class="chat-toolbar"><button onclick="copyChat('45-1')">📋 复制对话</button><button onclick="clearChat('45-1')">🗑 清空</button><button onclick="stopLLM('45-1')" id="stop-btn-45-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('45-1')" id="regenerate-btn-45-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="45-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「软约束为什么靠不住」有疑问？比如「模型为什么会无视提示」「漏网率怎么算」？<br><br>告诉我你的 agent 每天大概跑多少次危险操作，我帮你估算软约束会漏几次。</div></div><div class="chat-input-row"><textarea data-input="45-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('45-1')}" rows="1" placeholder="例如：靠 prompt 求它别越界，能保证吗？"></textarea><button onclick="sendLLM('45-1')">发送</button></div></div></div>
+      <div id="tab-qna-45-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('45-1')">🔄 换一批</button></div><div class="qna-list" data-qna="45-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 2 ============ -->
+  <div class="card" data-card="45-2">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">既然约束不能靠模型自觉，那要「保证不越界」，这层确定性约束必须落在 agent 的哪几个位置、为什么偏偏是这几个？</div><div class="card-q-hint">提示：沿着「一次 agent 运行」的时间线想——开始前、每一步动作前、输入进来时 / 输出出去时，这些关键时刻分别能挂什么？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>rule 的三种常见形态（载体来自 Claude Code 与 OpenAI Agents SDK）：①<strong>持久指令</strong>——常驻 context 的规则（Claude Code 的 CLAUDE.md、<code>.claude/rules/</code> 里的 Rules，或 system prompt 常量）；②<strong>生命周期钩子</strong>——挂在事件上的确定性脚本（PreToolUse / PostToolUse，承接第 44 课）；③<strong>guardrail</strong>（护栏，跑在输入 / 输出上的校验，OpenAI Agents SDK 的 input / output guardrail，配 tripwire＝绊线——检测到危险就抛异常、立即中止执行）。三者都是「把约束落到 harness」的形态。</div>
+      <div class="content-section"><p>上一张看到约束不能靠模型自觉。这一张把「确定性约束」的三处落点摊开。</p><p><strong>因为</strong>约束要生效，必须有一个「确定性的东西」在某个时刻执行它。<strong>就像</strong>交通管制有三种落地方式：写在路口的告示牌（常驻提示）、红灯传感器（事件触发）、高速入口的安检（进出检查）。<strong>所以</strong>下面把三种形态对齐到「触发时机 / 谁执行 / 软硬」。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第二笔账：约束的三种落点</div>
+        <div class="step"><div class="step-title">Step 1：三种形态一张表</div>
+          <table><tr><th>形态</th><th>例子</th><th>触发时机</th><th>谁执行</th></tr><tr><td>持久指令</td><td>CLAUDE.md / rules / system prompt</td><td>会话开始常驻（path-scoped rules 匹配文件时才载）</td><td>模型读（软）</td></tr><tr><td>生命周期钩子</td><td>PreToolUse / PostToolUse</td><td>动作前后</td><td>harness 脚本（硬）</td></tr><tr><td>guardrail</td><td>input / output guardrail</td><td>输入进 / 输出出</td><td>harness 校验（硬）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">三种形态的区别不是「管的内容」，而是「落在哪一刻、由谁执行」——这决定它软还是硬。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：一次 10 步任务里，三种形态各触发几次</div>
+          <table><tr><th>形态</th><th>触发次数（示意）</th></tr><tr><td>持久指令</td><td>1 次（会话开始）</td></tr><tr><td>hooks（PreToolUse）</td><td>10 × 1 = <strong>10</strong> 次</td></tr><tr><td>guardrail</td><td>1 输入 + 1 输出 = <strong>2</strong> 次</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：10 步任务每步调 1 个工具 → PreToolUse 触发 10 次；agent 级 guardrail 只数 input / output 两个边界点各 1 次（tool guardrail 每步都触发，见第 4 卡追问）。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：软硬占比</div>
+          <table><tr><th>性质</th><th>触发次数</th></tr><tr><td>硬约束（hooks + guardrail）</td><td>10 + 2 = <strong>12</strong> 次</td></tr><tr><td>软约束（持久指令）</td><td><strong>1</strong> 次</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">真正「保证」的是后两类确定性代码（共 12 次硬拦截），持久指令只有 1 次且是软的。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>三种形态不是三选一，是<strong>分层</strong>——持久指令把规矩写进语境（软、量大、覆盖广），hooks 在动作前拦截（硬、每步），guardrail 在输入输出把关（硬、边界）。真正「保证不越界」的是后两类确定性代码，不是最显眼的那份指令。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','45-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','45-2')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-45-2" class="llm-section"><button class="llm-btn" onclick="startChat('45-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="45-2"><div class="chat-toolbar"><button onclick="copyChat('45-2')">📋 复制对话</button><button onclick="clearChat('45-2')">🗑 清空</button><button onclick="stopLLM('45-2')" id="stop-btn-45-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('45-2')" id="regenerate-btn-45-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="45-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对三种形态有疑问？比如「CLAUDE.md 和 rules 差在哪」「hooks 和 guardrail 会不会重叠」？<br><br>说清你想在哪一刻拦什么，我帮你选该用哪种形态。</div></div><div class="chat-input-row"><textarea data-input="45-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('45-2')}" rows="1" placeholder="例如：三种形态各在什么时候触发？"></textarea><button onclick="sendLLM('45-2')">发送</button></div></div></div>
+      <div id="tab-qna-45-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('45-2')">🔄 换一批</button></div><div class="qna-list" data-qna="45-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 3 ============ -->
+  <div class="card" data-card="45-3">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">持久指令、hooks、guardrail 都叫「规则」，可它们谁能真正「保证」、谁只是「劝」？这条分界线该划在哪、凭什么这样划？</div><div class="card-q-hint">提示：回看它们分别由「谁」来执行——是模型读进去再自己决定，还是 harness 的代码直接执行？两者差别在哪里？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>软硬的分界在<strong>「约束的执行者是谁」</strong>：写进 context 的指令（CLAUDE.md、rules、system prompt）由<strong>模型</strong>读取并「决定要不要遵守」——Anthropic 文档原话：CLAUDE.md 是「上下文而非强制配置」，要「无论模型怎么决定都拦下」得用 PreToolUse hook；而 hooks、guardrail 由 <strong>harness 的确定性代码</strong>执行，模型越不过去。一句话：执行者是模型 = 软，执行者是代码 = 硬。</div>
+      <div class="content-section"><p>上一张看到三种形态。这一张只追一个词：软 vs 硬。</p><p><strong>因为</strong>「保证」这个词很重，只有确定性代码配得上。<strong>就像</strong>写进员工手册的「禁止」是软约束（有人会违反），刷卡门禁是硬约束（没卡就是进不去）。<strong>所以</strong>下面用「谁能绕过谁」把分界算清楚。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第三笔账：软硬分界划在哪</div>
+        <div class="step"><div class="step-title">Step 1：用「执行者」判软硬</div>
+          <table><tr><th>形态</th><th>执行者</th><th>模型能绕过吗</th><th>性质</th></tr><tr><td>持久指令</td><td>模型</td><td>能（采样无视）</td><td>软</td></tr><tr><td>hooks</td><td>harness 代码</td><td>不能</td><td>硬（判定是确定性代码）</td></tr><tr><td>guardrail</td><td>harness 代码</td><td>不能</td><td>硬（拦截强制；判定可能由模型给出，会漏检）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">执行者是模型 → 软（模型可以选择不听）；执行者是代码 → 硬（模型越不过去）。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：软约束为什么「不能保证」</div>
+          <table><tr><th>约束</th><th>100 次危险调用漏网（期望）</th></tr><tr><td>软（模型执行）</td><td>100 × 5% = <strong>5</strong> 次（期望）</td></tr><tr><td>硬·确定性校验（白名单 / 参数校验）</td><td><strong>0</strong> 次</td></tr><tr><td>硬·LLM 型 guardrail</td><td>判定靠模型分类，<strong>可能漏检</strong>（拦截是强制的，识别不是）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">复用第一张卡的数字：软约束把保证押在采样上，5% 的漏网率在 100 次里就是 5 次。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：什么时候软约束也够用</div>
+          <table><tr><th>风险</th><th>例子</th><th>够用吗</th></tr><tr><td>低（漏了不致命）</td><td>命名规范</td><td>软约束够</td></tr><tr><td>高（写生产 / 发请求）</td><td>删库</td><td>必须硬约束</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">软硬不是好坏，是按风险选——风险低的地方软约束就够，风险高的地方必须上代码。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>软硬的分界不是「语气强弱」，是<strong>执行者</strong>——模型执行的指令是软约束（可绕过、100 次期望漏 5），harness 执行的代码是硬约束（模型无法覆盖）。但「硬」只保证<strong>拦得住就一定拦</strong>：判定如果是确定性校验，才是 0 漏；判定如果交给 LLM 型 guardrail，仍可能识别不出来。所以还要追问一句：「它最后一步的判定，是确定性代码还是模型？」</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','45-3')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','45-3')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-45-3" class="llm-section"><button class="llm-btn" onclick="startChat('45-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="45-3"><div class="chat-toolbar"><button onclick="copyChat('45-3')">📋 复制对话</button><button onclick="clearChat('45-3')">🗑 清空</button><button onclick="stopLLM('45-3')" id="stop-btn-45-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('45-3')" id="regenerate-btn-45-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="45-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「软 vs 硬」有疑问？比如「system prompt 里写规则算软还是硬」「能不能把软约束也变硬」？<br><br>告诉我你想约束的动作和它执行的方式，我帮你判断它软还是硬。</div></div><div class="chat-input-row"><textarea data-input="45-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('45-3')}" rows="1" placeholder="例如：软硬的分界线到底划在哪？"></textarea><button onclick="sendLLM('45-3')">发送</button></div></div></div>
+      <div id="tab-qna-45-3" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('45-3')">🔄 换一批</button></div><div class="qna-list" data-qna="45-3"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 4 ============ -->
+  <div class="card" data-card="45-4">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">guardrail 要跑一遍校验，可它和主 agent 谁先谁后？「并行跑」省时间，代价是什么？</div><div class="card-q-hint">提示：想一想「边开车边安检」和「安检完再发车」——前者快，但车已经开出去一段了；后者慢，但车没动。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>OpenAI Agents SDK 的 input guardrail 有<strong>两种执行模式</strong>（官方文档 openai.github.io/openai-agents-python/guardrails/）：<strong>并行</strong>（默认 run_in_parallel=True，guardrail 与 agent 同时启动，时延最优，但 tripwire 触发时 agent 可能已消耗 token、执行了工具）；<strong>阻塞</strong>（run_in_parallel=False，guardrail 先跑完、agent 才启动，tripwire 触发则 agent 根本不执行，省 token 与副作用）。这是「时延 vs 成本」的经典权衡。</div>
+      <div class="content-section"><p>上一张分清软硬。这一张算「硬」的代价：guardrail 也要花时间。</p><p><strong>因为</strong>校验有成本，并行和阻塞是两种支付方式。<strong>就像</strong>安检：边排队边安检（并行）快，但坏人可能已经过了闸；先安检再放行（阻塞）慢，但坏人进不来。<strong>所以</strong>下面算并行 vs 阻塞的时延与 token 账。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第四笔账：guardrail 并行 vs 阻塞</div>
+        <div class="step"><div class="step-title">Step 1：两种模式的时序</div>
+          <table><tr><th>模式</th><th>谁先启动</th><th>tripwire 触发时 agent 状态</th></tr><tr><td>并行</td><td>同时</td><td>可能已烧 token / 执行工具</td></tr><tr><td>阻塞</td><td>guardrail 先</td><td>未启动（0 消耗）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">并行让 agent 先跑着，阻塞让 agent 等校验通过才跑——这是两种时序。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：时延账</div>
+          <table><tr><th>模式</th><th>算式</th><th>总时延（示意）</th></tr><tr><td>并行</td><td>max(5, 10)</td><td><strong>10s</strong></td></tr><tr><td>阻塞</td><td>5 + 10</td><td><strong>15s</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：guardrail 5s、agent 10s。并行取两者较大值 max(5,10)=10s，阻塞串行相加 5+10=15s，省 5s。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：成本账（tripwire 触发时）</div>
+          <table><tr><th>模式</th><th>恶意输入下 agent 消耗</th></tr><tr><td>阻塞</td><td><strong>0 token</strong>（未启动）</td></tr><tr><td>并行</td><td>可能已烧 <strong>800 token</strong>（示意）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">阻塞在恶意请求下 agent 0 成本；并行里 agent 可能先烧了 800 token 才被叫停，差 800。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>并行与阻塞不是「哪个对」，是<strong>拿时延换确定性</strong>——并行把时延压到 max(5,10)=10s，代价是 tripwire 晚一步、可能白烧 800 token；阻塞先验后跑，恶意请求 0 成本，但每次都要等满 5+10=15s。贵的模型 + 高风险选阻塞，便宜 + 高吞吐选并行。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','45-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','45-4')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-45-4" class="llm-section"><button class="llm-btn" onclick="startChat('45-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="45-4"><div class="chat-toolbar"><button onclick="copyChat('45-4')">📋 复制对话</button><button onclick="clearChat('45-4')">🗑 清空</button><button onclick="stopLLM('45-4')" id="stop-btn-45-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('45-4')" id="regenerate-btn-45-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="45-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 guardrail 并行 / 阻塞有疑问？比如「输出 guardrail 为什么没有并行模式」「怎么选 run_in_parallel」？<br><br>告诉我你的 guardrail 和 agent 各耗时多久，我帮你算并行能省多少。</div></div><div class="chat-input-row"><textarea data-input="45-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('45-4')}" rows="1" placeholder="例如：guardrail 5s、agent 10s，并行省多少？"></textarea><button onclick="sendLLM('45-4')">发送</button></div></div></div>
+      <div id="tab-qna-45-4" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('45-4')">🔄 换一批</button></div><div class="qna-list" data-qna="45-4"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 5 ============ -->
+  <div class="card" data-card="45-5">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">rule 能拦住「不该做的事」，可为什么有了 rule 还是不能把 agent 直接放飞到任何环境里随便跑？它到底管不到哪些事、为什么管不到？</div><div class="card-q-hint">提示：想一想——拦住「agent 自己手滑越界」和「外部有人恶意攻击 / 同一操作重复执行」是同一回事吗？rule 管的是哪一类？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>rule 是<strong>兜底</strong>，不是万能保险。它拦的是「模型这一步的概率输出越界」，管不了两件事：<strong>鉴权</strong>（谁有权做，是身份 / 权限系统的事，rule 只能在你已经拿到权限之后、在动作上再卡一道）与<strong>幂等</strong>（同一操作重复执行结果一致，是操作语义本身、靠工具设计保证，rule 拦不了「重复提交」）。把这两件事甩给 rule，是最常见的误用。</div>
+      <div class="content-section"><p>上一张算清 guardrail 的账。这一张给 rule 划边界：它再硬，也有管不到的。</p><p><strong>因为</strong>rule 只在一个动作「要发生的那一刻」拦，它不管「你是谁」、也不管「这动作做两遍会怎样」。<strong>就像</strong>门禁能拦住没卡的人，但拦不住「有卡的人一天刷 10 次」（那是权限和计费系统的事）。<strong>所以</strong>下面把「rule 能管 / 管不了」对齐。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第五笔账：rule 的边界——能管 vs 管不了</div>
+        <div class="step"><div class="step-title">Step 1：三件事一张表</div>
+          <table><tr><th>场景</th><th>rule 能管吗</th><th>该谁管</th></tr><tr><td>模型想删生产库</td><td>能（PreToolUse 拦）</td><td>rule</td></tr><tr><td>外部未授权用户</td><td>不能</td><td>鉴权（IAM / 登录）</td></tr><tr><td>同一扣款重复提交</td><td>不能</td><td>幂等（去重键）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">rule 管「这一步该不该发生」，管不了「你是谁」（鉴权）与「做两遍是否一样」（幂等）。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：把鉴权甩给 rule 会怎样（反例）</div>
+          <table><tr><th>项</th><th>说明</th></tr><tr><td>rule 校验的</td><td>动作参数是否危险</td></tr><tr><td>rule 不校验的</td><td>调用者身份</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">没有鉴权时，任何拿到工具调用通道的人都能触发——rule 拦的是「动作」，不是「人」。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：把幂等甩给 rule 会怎样（反例）</div>
+          <table><tr><th>项</th><th>结果</th></tr><tr><td>重复提交</td><td>2 次</td></tr><tr><td>每次参数</td><td>都合法</td></tr><tr><td>rule 放行</td><td>2 次 → 扣 <strong>2</strong> 次款</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">重复提交 2 次、每次参数都合法，rule 每次都放行。hook 能读 <code>tool_input</code>、自己记次数做近似去重，但真正的幂等要靠服务端的幂等键。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>rule 的边界 = <strong>它只在「动作要发生的那一刻」起作用</strong>——管「这一步该不该发生」，不管「你是谁」（鉴权）、不管「做两遍是否一样」（幂等）。把这些甩给 rule，等于在门禁上堆了一堆它天生看不见的东西，防线反而漏。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','45-5')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','45-5')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-45-5" class="llm-section"><button class="llm-btn" onclick="startChat('45-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="45-5"><div class="chat-toolbar"><button onclick="copyChat('45-5')">📋 复制对话</button><button onclick="clearChat('45-5')">🗑 清空</button><button onclick="stopLLM('45-5')" id="stop-btn-45-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('45-5')" id="regenerate-btn-45-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="45-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 rule 的边界有疑问？比如「鉴权和 rule 到底怎么分工」「幂等能不能也交给 hook」？<br><br>告诉我你的 agent 会做哪些有副作用的操作，我帮你判断哪些该靠 rule、哪些得靠别的机制。</div></div><div class="chat-input-row"><textarea data-input="45-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('45-5')}" rows="1" placeholder="例如：rule 能不能替代鉴权？"></textarea><button onclick="sendLLM('45-5')">发送</button></div></div></div>
+      <div id="tab-qna-45-5" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('45-5')">🔄 换一批</button></div><div class="qna-list" data-qna="45-5"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 6 ============ -->
+  <div class="card" data-card="45-6">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">把前面五张卡合起来看，rule 到底做了件什么事？它和「概率核心 + 确定性外壳」是什么关系？</div><div class="card-q-hint">提示：用一句话收口——「什么不能做 / 什么不能输出」这件事，从前在谁手里，现在在谁手里？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>rule 的本质一句话：<strong>把「什么不能变」从模型手里拿走，交给确定性代码</strong>。模型负责「怎么变」（概率决策），rule 负责「什么不能变」（确定性约束）。这是第 44 课总纲「概率核心 + 确定性外壳」在「约束」维度的具体落地——外壳上装的第一件东西就是 rule；下一件是 skill（把「怎么做」也沉淀下来，第 46 课）。</div>
+      <div class="content-section"><p>前面五张把 rule 的「为什么需要 / 三形态 / 软硬 / 代价 / 边界」走完。这一张收口。</p><p><strong>因为</strong>核心不可靠，约束必须由外壳接管。<strong>就像</strong>自动驾驶：神经网络决定「怎么开」（概率），而「最高限速」「禁止逆行」这些「不能变」写在确定性控制器里。<strong>所以</strong>下面收一张表，并预告下一课。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第六笔账：rule 到底转移了什么</div>
+        <div class="step"><div class="step-title">Step 1：核心 vs 外壳在「约束」上的分工</div>
+          <table><tr><th>层</th><th>管什么</th><th>性质</th></tr><tr><td>概率核心（模型）</td><td>怎么变（决策）</td><td>概率</td></tr><tr><td>确定性外壳（rule）</td><td>什么不能变（约束）</td><td>写死</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">模型负责「怎么变」，rule 负责「什么不能变」——两者分工，不是同一个东西。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：有 rule vs 没有 rule 的净效果</div>
+          <table><tr><th>情形</th><th>100 次危险调用漏网</th></tr><tr><td>无 rule（软约束 95% 照做）</td><td>100 × 5% = <strong>5</strong> 次（期望）</td></tr><tr><td>有 rule（确定性校验）</td><td><strong>0</strong> 次</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">复用第一张卡的数字：rule 把「约束」从采样概率（漏 5）变成确定性（漏 0）。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：外壳上先装 rule、再装什么</div>
+          <table><tr><th>要装的东西</th><th>管什么</th><th>哪一课</th></tr><tr><td>rule（规则）</td><td>什么不能变</td><td>本课</td></tr><tr><td>skill（技能）</td><td>怎么做可复用</td><td>第 46 课</td></tr><tr><td>标准（MCP / Skills / A2A）</td><td>怎么跨平台</td><td>第 47 课</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">rule 是外壳上的第一件，后面再装 skill（能力沉淀）与标准（跨平台互通）。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>rule 不是「给模型加更多话」，而是<strong>转移所有权</strong>——「什么不能变」从前在模型的采样里（会漂移、100 次漏 5），现在在 harness 的代码里（写死、漏 0）。这正是「外壳」的第一层含义：先把不能变的锁死，下一步再把能变的（怎么做）也沉淀成 skill，最后用标准让它跨平台即插即用。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','45-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','45-6')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-45-6" class="llm-section"><button class="llm-btn" onclick="startChat('45-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="45-6"><div class="chat-toolbar"><button onclick="copyChat('45-6')">📋 复制对话</button><button onclick="clearChat('45-6')">🗑 清空</button><button onclick="stopLLM('45-6')" id="stop-btn-45-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('45-6')" id="regenerate-btn-45-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="45-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「rule 转移所有权」有疑问？比如「rule 和 skill 什么关系」「外壳是不是越装越重」？<br><br>告诉我你的 agent 现在最缺哪一层约束，我帮你判断该先补 rule 还是别的。</div></div><div class="chat-input-row"><textarea data-input="45-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('45-6')}" rows="1" placeholder="例如：rule 和上一课的 hook 什么关系？"></textarea><button onclick="sendLLM('45-6')">发送</button></div></div></div>
+      <div id="tab-qna-45-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('45-6')">🔄 换一批</button></div><div class="qna-list" data-qna="45-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <div class="footer-nav">
+    <p style="font-size:14px;">第 45 课完成 · 下一课：第 46 课「Skill 技能」</p>
+    <a href="#" onclick="switchLesson(46);return false;">进入第 46 课：Skill 技能 →</a>　·　<a href="#" onclick="switchLesson(44);return false;">← 上一课：Harness 运行时</a>
+  </div></div>

@@ -164,7 +164,7 @@
       <div class="calc-block">
         <div class="label">🧮 模型崩塌账：三种用法，三种结局</div>
         <div class="step"><div class="step-title">Step 1：三种训练方式的结局</div>
-          <table><tr><th>方式</th><th>训练集构成</th><th>结局（理论结论）</th></tr><tr><td>纯合成</td><td>第 N 代全部用第 N−1 代生成</td><td><strong>必然崩塌</strong>（无法避免）</td></tr><tr><td>替换式混合</td><td>每代用"新合成"替换掉部分真实数据</td><td>逐步崩塌（真实数据被侵蚀）</td></tr><tr><td><strong>累积式混合</strong></td><td>真实数据<strong>不删</strong>，合成数据不断追加</td><td><strong>可避免崩塌</strong></td></tr></table>
+          <table><tr><th>方式</th><th>训练集构成</th><th>结局（理论结论）</th></tr><tr><td>纯合成</td><td>第 N 代全部用第 N−1 代生成</td><td><strong>不可逆崩塌</strong>（在「无真实数据锚点」的理论设定下）</td></tr><tr><td>替换式混合</td><td>每代用"新合成"替换掉部分真实数据</td><td>逐步崩塌（真实数据被侵蚀）</td></tr><tr><td><strong>累积式混合</strong></td><td>真实数据<strong>不删</strong>，合成数据不断追加</td><td><strong>可避免崩塌</strong></td></tr></table>
           <div class="step-desc" style="margin-top:4px;">三种方式的差别不在"用不用合成数据"，而在<strong>真实数据是被留下还是被替换</strong>。</div>
         </div>
         <div class="step"><div class="step-title">Step 2：为什么会丢"尾部"</div>

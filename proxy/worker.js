@@ -195,10 +195,24 @@ export default {
       },
       body: JSON.stringify({ ...clean.body, metadata: { user_id: id } }),
     });
+
+    const ctype = upstream.headers.get('content-type') || 'application/json';
+    // 流式：原样把上游 SSE 转发给前端，不要 await text()（那样会把整段缓冲住，等于没流）。
+    if (clean.body.stream && upstream.body && ctype.includes('text/event-stream')) {
+      return new Response(upstream.body, {
+        status: upstream.status,
+        headers: {
+          'content-type': 'text/event-stream; charset=utf-8',
+          'cache-control': 'no-store',
+          'x-accel-buffering': 'no',
+          ...cors(origin),
+        },
+      });
+    }
     const body = await upstream.text();
     return new Response(body, {
       status: upstream.status,
-      headers: { 'content-type': upstream.headers.get('content-type') || 'application/json', ...cors(origin) },
+      headers: { 'content-type': ctype, ...cors(origin) },
     });
   },
 };

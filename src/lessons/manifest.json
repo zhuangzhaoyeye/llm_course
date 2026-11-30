@@ -259,6 +259,36 @@
       "display": 43,
       "title": "前沿收口与选型判据",
       "file": "lesson-43.html"
+    },
+    {
+      "id": 44,
+      "display": 44,
+      "title": "Harness 运行时",
+      "file": "lesson-44.html"
+    },
+    {
+      "id": 45,
+      "display": 45,
+      "title": "Rule 规则",
+      "file": "lesson-45.html"
+    },
+    {
+      "id": 46,
+      "display": 46,
+      "title": "Skill 技能",
+      "file": "lesson-46.html"
+    },
+    {
+      "id": 47,
+      "display": 47,
+      "title": "标准生态",
+      "file": "lesson-47.html"
+    },
+    {
+      "id": 48,
+      "display": 48,
+      "title": "四种设计哲学与选型",
+      "file": "lesson-48.html"
     }
   ]
 }

@@ -98,7 +98,7 @@
           <div class="step-desc" style="margin-top:4px;">注意：这里还<strong>没算激活值</strong>。真实训练还要额外几百 GB 到几 TB 的临时缓冲。</div>
         </div>
         <div class="step"><div class="step-title">Step 2：一张 80GB 的 H100 能装多少</div>
-          <table><tr><th>项目</th><th>计算</th><th>结果</th></tr><tr><td>单卡显存</td><td>——</td><td>80 GB</td></tr><tr><td>仅装训练状态所需卡数</td><td>6,480 ÷ 80</td><td>≥ <strong>81 张</strong></td></tr><tr><td>加上激活与缓冲（经验上再留 50% 余量）</td><td>6,480 × 1.5 ÷ 80</td><td>≈ <strong>122 张</strong>起</td></tr></table>
+          <table><tr><th>项目</th><th>计算</th><th>结果</th></tr><tr><td>单卡显存</td><td>——</td><td>80 GB</td></tr><tr><td>仅装训练状态所需卡数</td><td>6,480 ÷ 80</td><td>≥ <strong>81 张</strong></td></tr><tr><td>加上激活与缓冲（本课按再留 50% 余量；第 13 课按 +30% 估，两处假设不同）</td><td>6,480 × 1.5 ÷ 80</td><td>≈ <strong>122 张</strong>起</td></tr></table>
           <div class="step-desc" style="margin-top:4px;">所以上千张卡不是"想跑快点"，而是<strong>装下的最低要求</strong>。</div>
         </div>
         <div class="step"><div class="step-title">Step 3：几种并行各切什么</div>
@@ -169,7 +169,7 @@
         </div>
         <div class="step"><div class="step-title">Step 2：为什么回滚比重训划算</div>
           <table><tr><th>方案</th><th>要重算的量</th><th>相对成本</th></tr><tr><td>从头重训</td><td>全部 1,200,000 步</td><td><strong>1×</strong>（完整预训练成本）</td></tr><tr><td>回滚 100 步 + 跳过 500 批</td><td>约 100 步的重复 + 跳过的数据</td><td>约 <strong>0.008%</strong></td></tr><tr><td>不回滚、继续训</td><td>0</td><td>但参数可能已进入坏区域，后续 loss 长期偏高</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">计算：100 ÷ 1,200,000 ≈ 0.0083%。<strong>这就是"检查点频率"背后的权衡</strong>——存得越密，回滚损失越小，但存储与 I/O 开销越大。</div>
+          <div class="step-desc" style="margin-top:4px;">计算：重算成本 100 ÷ 1,200,000 ≈ 0.0083%；另有最多 500 批 ≈ 0.042% 的样本被丢弃，两项应分列看。<strong>这就是"检查点频率"背后的权衡</strong>——存得越密，回滚损失越小，但存储与 I/O 开销越大。</div>
         </div>
         <div class="step"><div class="step-title">Step 3：怎么判断该回滚还是继续</div>
           <table><tr><th>现象</th><th>判断</th><th>动作</th></tr><tr><td>loss 飙升后几步内自行回落</td><td>偶发波动</td><td>不必回滚，继续观察</td></tr><tr><td>飙升后持续在高位不降</td><td><strong>参数已坏</strong></td><td>回滚检查点 + 跳过该数据段</td></tr><tr><td>同一数据段反复引发尖峰</td><td>数据本身有问题</td><td>回滚并<strong>永久剔除</strong>该数据</td></tr></table>

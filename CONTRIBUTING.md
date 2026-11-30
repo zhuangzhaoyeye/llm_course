@@ -14,4 +14,4 @@
 - 课程正文在 `src/lessons/lesson-<id>.html`，`dist_course.html` 是构建产物，不要手改。
 - 改完运行 `python3 scripts/build.py` 和 `node tools/content_verify.js --src`，两者都需通过。
 - 涉及论文、年份、数字的改动，请在 PR 描述里附一手来源链接。
-- 课程设计规则见 `.trae/rules/`（因果链、计算走查、术语先释义）。新内容请遵守，否则无法合并。
+- 课程设计规则见 `.hermes/rules/`（因果链、计算走查、术语先释义）。新内容请遵守，否则无法合并。

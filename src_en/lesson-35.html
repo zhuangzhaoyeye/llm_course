@@ -1,0 +1,179 @@
+<div class="main-container">
+  <div class="lesson-intro">
+    <p class="subtitle">From Transformers to agents, this course has followed what language models generate. Now we ask: if a task is to choose, score, or judge, why make the model write a paragraph? We trace the mismatch between generation and decision, its cost and reliability consequences, and the probability-output approach that follows.</p>
+    <h2>Lesson 35: Decision Models</h2>
+    <div class="lesson-goal">
+      <div class="goal-label">After these six steps, you should be able to:</div>
+      <div class="goal-text">
+        1. Explain the difference between generation and decision tasks—and choose the right path for a task.<br>
+        2. Calculate the token, forward-pass, and latency cost of autoregressive decision-making, then compare it with a single-pass decision model.<br>
+        3. Explain why autoregressive outputs can invent options, drift in format, express unreliable confidence, and change when options are reordered—and how probability-output models address those failure modes.<br>
+        4. Distinguish decision models (JEV / Drex / DPDM) from reasoning models (Lesson 12).
+      </div>
+    </div>
+    <div class="roadmap">
+      <div class="roadmap-title">The reasoning chain: from the task itself to decision models</div>
+      <div class="roadmap-flow">
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">A decision task needs a score for each option—not prose about the answer. Yet an autoregressive LLM chooses one <b>token</b> at a time, so it is writing a sentence rather than selecting an option. <b class="rn-key">Decisions need scores, not prose.</b></span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">If decisions need scores rather than prose, writing an answer incurs extra cost: generating N tokens takes N forward passes, while a decision model can produce every option's probability in one pass. <b class="rn-key">Generation can cost an order of magnitude more than selection.</b></span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">Writing is not only expensive; it can drift. A token-by-token generator may invent an option, vary its format, and force downstream parsing. <b class="rn-key">Generated answers can drift.</b></span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">Even when the words are right, verbal confidence is not a calibrated probability; changing option order may change the answer. <b class="rn-key">A correct answer does not imply reliable confidence.</b></span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">The task already calls for a probability distribution, not another generated token. Separate decision from generation and output one probability per option. <b class="rn-key">A decision is fundamentally probabilistic.</b></span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">A model must learn conditional prediction without generating tokens. We will compare JEV, Drex, and DPDM, then distinguish decision models from reasoning models. <b class="rn-key">Decision tasks call for a purpose-built model.</b></span></div>
+      </div>
+    </div>
+    <div class="meta-tags"><span class="meta-tag">Decision models</span><span class="meta-tag">JEV</span><span class="meta-tag">Drex</span><span class="meta-tag">DPDM</span><span class="meta-tag">Autoregressive vs. non-autoregressive</span><span class="meta-tag">Probability output</span><span class="meta-tag">Calibration and stability</span></div>
+  </div>
+
+  <div class="card" data-card="35-1">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">When an LLM chooses A, B, C, or D, is it actually choosing—or writing?</div><div class="card-q-hint">Does the answer appear all at once as “B,” or does the model write it one token at a time?</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="Mark complete"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">Background</div>Autoregressive language models—models that predict one next token at a time and append it to their input—are the foundation of the GPT family (Radford et al., 2018, <i>Improving Language Understanding by Generative Pre-Training</i>). Their training objective is next-token prediction, so at inference they continue text. Even when the task is “choose one of four,” they write a piece of text and state the answer inside it.</div>
+      <div class="content-section"><p>This is the first question of the lesson: for a multiple-choice question, is the model <strong>choosing</strong> or <strong>writing</strong>?</p><p><strong>Because</strong> the model's available operation is autoregressive generation: at each step it predicts the next token and appends that prediction to its input. It has no shortcut for “pick one of these four”; it can only turn “choose B” into text. <strong>Imagine</strong> being asked to pick one of four answer cards, but having to write a short essay first and say “I choose B” at the end. It works, but it takes a detour. Let's trace that detour.</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 Cost 1: how many steps does “choose B” become?</div>
+        <div class="step"><div class="step-title">Step 1: An illustrative three-step token sequence</div>
+          <table><tr><th>Step</th><th>Illustrative token</th><th>What is already in the input?</th></tr><tr><td>1</td><td>Prefix token</td><td>The question</td></tr><tr><td>2</td><td>Connector token</td><td>Question + first token</td></tr><tr><td>3</td><td>Choice token: B</td><td>Question + first two tokens</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">This is a schematic three-token example, not a claim that a particular English phrase always tokenizes to three pieces. Each emitted token is one generation step (one full forward pass); actual token counts depend on the tokenizer. The task needs the choice B, not a sentence around it.</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2: Real answers are often longer</div>
+          <table><tr><th>Generated output (illustrative count)</th><th>Token count</th></tr><tr><td>One-token answer</td><td>1</td></tr><tr><td>Three-token answer</td><td>3</td></tr><tr><td>Answer with an explanation</td><td>20–50</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">Arithmetic: <strong>3 tokens = 3 forward passes; 50 tokens = 50 forward passes.</strong> The exact tokenization of an English phrase depends on the tokenizer; the three-token case here is illustrative. A decision that needs one choice is expanded into 1 to 50 generated tokens, and each token requires a forward pass.</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 The core mismatch</div><p>The task asks for a <strong>choice</strong> (select B), but the model can only <strong>generate</strong> (write text). Without a direct “choose” operation, it translates the choice into prose and leaves a downstream system to extract the answer.</p></div>
+    </div>
+  </div>
+
+  <div class="card" data-card="35-2">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">Why should choosing one answer cost a whole paragraph of computation?</div><div class="card-q-hint">Treat “writing one token” as “one computation.” How many computations does a 30-token answer take, compared with outputting one probability?</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="Mark complete"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">Background</div>Autoregressive generation cost grows with output length: every additional token requires another full forward pass. A decision model is designed for the opposite pattern: Nace AI reports that its largest model, <strong>Drex Max</strong>, makes a single decision in about <strong>183 milliseconds</strong>, by producing probabilities for all options in one forward pass rather than generating tokens in a loop.</div>
+      <div class="content-section"><p>The previous card showed that a choice gets translated into text. Now ask: <strong>what does that translation cost?</strong></p><p><strong>Because</strong> every autoregressive generation step is a full forward pass (the input travels through the network), generating 30 tokens means 30 passes. A decision model can produce all option probabilities in one pass. <strong>Imagine</strong> ordering takeout: autoregressive generation places one dish per order and pays delivery each time; a decision model places one order for the whole table. Let's put the computation side by side.</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 Cost 2: an order-of-magnitude difference in forward passes</div>
+        <div class="step"><div class="step-title">Step 1: Count the forward passes</div>
+          <table><tr><th>Path</th><th>Forward passes</th><th>Why</th></tr><tr><td>Autoregressive generation of 30 tokens</td><td><strong>30</strong></td><td>One per token</td></tr><tr><td>Decision model (one forward pass)</td><td><strong>1</strong></td><td>All probabilities at once</td></tr><tr><td>Ratio</td><td>30 ÷ 1 = <strong>30×</strong></td><td>—</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">Arithmetic: 30 passes versus 1 means <strong>30×</strong> the computation. Here, 30 is an illustrative token count for an answer with an explanation; the shortest answer, “B,” is 1 token, so the ratio is 1×. The cost depends on how much text you ask the model to write.</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2: Convert to latency (illustrative assumptions)</div>
+          <table><tr><th>Path</th><th>Illustrative latency</th></tr><tr><td>Autoregressive generation: 30 tokens at about 50 tokens/s</td><td>30 ÷ 50 = <strong>600 ms</strong></td></tr><tr><td>Drex Max, one decision</td><td>About <strong>183 ms</strong></td></tr><tr><td>Ratio</td><td>600 ÷ 183 ≈ <strong>3.3×</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">At the <strong>illustrative rate</strong> of 50 tokens/s, 30 tokens take about 600 ms—about 3.3× the reported 183 ms for Drex Max. The 50-token/s rate is only an example; real throughput varies by model and hardware. The 183 ms figure is the reported Drex figure.</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 The core mismatch</div><p>For the same “choose one answer” task, <strong>writing it out</strong> takes 30 forward passes and hundreds of milliseconds; <strong>outputting probabilities directly</strong> takes one pass and the reported 183 ms. Cost is not fixed: it rises linearly with how much text you ask the model to generate.</p></div>
+    </div>
+  </div>
+
+  <div class="card" data-card="35-3">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">Even if cost did not matter, why might an LLM choose a nonexistent option, “E”?</div><div class="card-q-hint">Generation samples the next token from a probability distribution. Could it sample a token that is not one of the listed options?</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="Mark complete"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">Background</div>Autoregressive generation samples one token at a time from a probability distribution over the vocabulary. Without a hard constraint that only A, B, C, or D may be output, generation can produce text outside the option set. That can appear as an invented option, format drift, or text that a program cannot parse. This is why downstream systems often need parsing, retries, and fallback logic.</div>
+      <div class="content-section"><p>The previous card counted the cost. Now ask: <strong>apart from being expensive, is the generated answer reliable?</strong></p><p><strong>Because</strong> each autoregressive step samples the next token from a vocabulary containing many thousands of tokens—not just A, B, C, and D. Without a hard constraint, it could produce “E” or text such as “I think it is B,” which needs extra parsing. <strong>Imagine</strong> asking someone to circle an answer, but they draw a symbol that is not on the test—or write “I guess B,” leaving you to interpret what they meant. <strong>So</strong> let's see how far the output can drift.</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 Cost 3: generated text can drift</div>
+        <div class="step"><div class="step-title">Step 1: Several ways to write the same choice, “B”</div>
+          <table><tr><th>Possible output</th><th>What must the downstream system do?</th></tr><tr><td>“B”</td><td>Use it directly</td></tr><tr><td>“The answer is B”</td><td>Parse out “B”</td></tr><tr><td>“I think the answer is B”</td><td>Parse out “B”</td></tr><tr><td>“E” (invented)</td><td><strong>Cannot process; retry</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">One answer can be written in many ways, and each format asks the downstream system to parse it. The worst case is an output that is not one of the options.</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2: The cost of format drift</div>
+          <table><tr><th>Approach</th><th>Parsing needed?</th><th>What happens on failure?</th></tr><tr><td>Autoregressive text output</td><td>Yes (format varies)</td><td>Parse failure → retry / error</td></tr><tr><td>Decision model outputs probabilities</td><td>No (fixed structure)</td><td>Take argmax or use the probabilities</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">A decision model returns a <strong>fixed structure</strong>—one probability per option. There is no parsing step, and therefore no parsing failure mode.</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 The core mismatch</div><p>Generation's freedom is useful for writing, but burdensome for decisions. There is no built-in boundary that says “only A, B, C, or D,” so the model may invent an answer, drift in format, and force parsing. When a decision model's output space is constrained to the listed options, it cannot return an out-of-set option. That removes the invented-option failure mode, though it does not eliminate every possible error.</p></div>
+    </div>
+  </div>
+
+  <div class="card" data-card="35-4">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">The model says, “I’m certain the answer is B.” Is it really certain—and would it still choose B if the options were reordered?</div><div class="card-q-hint">Separate “it says it is certain” from “its confidence is reliable.” Then ask whether swapping options A and C could change the answer.</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="Mark complete"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">Background</div>A statement such as “I’m certain” is text; it is not itself a probability judgment. The model's confidence is implicit, difficult to read directly, and may not match accuracy—a calibration problem. Autoregressive models can also be sensitive to option order. Drex reports that its model is calibrated and stable under option reordering.</div>
+      <div class="content-section"><p>The previous card showed how token-by-token generation can drift. This card asks a subtler question: <strong>even if the format is right, can you trust the model's confidence?</strong></p><p><strong>Because</strong> autoregressive generation returns text, it has no separate numeric output for confidence. Saying “certain” does not tell you whether the model's probability is 90% or 55%. Its answer may also depend on where an option appears; change the order and it may change its mind. <strong>Imagine</strong> someone confidently answering a question, then hesitating when two choices swap places. That confidence is not robust. We want an output whose confidence can be read as a number.</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 Cost 4: a correct statement is not the same as reliable confidence</div>
+        <div class="step"><div class="step-title">Step 1: Implicit confidence vs. explicit probabilities</div>
+          <table><tr><th>Output</th><th>Can we read the confidence?</th><th>Example</th></tr><tr><td>Autoregressive: “I’m certain it is B”</td><td><strong>No</strong> (text, no numeric value)</td><td>90% or 55%? Unknown</td></tr><tr><td>Decision model</td><td><strong>Yes</strong> (a number for each option)</td><td>P(B) = 0.72</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">A decision model's probability is an <strong>explicit number</strong> that can be used for thresholds, expected-value calculations, or risk controls. “Certain” is only an adjective.</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2: Stability under reordering</div>
+          <table><tr><th>Case</th><th>Autoregressive (order-sensitive)</th><th>Decision model (reported reorder stability)</th></tr><tr><td>Options A/B/C/D</td><td>Choose B</td><td>P(B) = 0.72</td></tr><tr><td>Reordered D/C/B/A</td><td><strong>May switch to C</strong></td><td>P(B) remains ≈ 0.72</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">Reordering is an irrelevant perturbation to the underlying decision. Ideally it should not change the result. The source lesson reports that autoregressive models can be affected while Drex reports stability to option reordering.</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 The core mismatch</div><p>A reliable decision needs both <strong>readable confidence (a probability)</strong> and <strong>stability under irrelevant changes</strong>. Autoregressive text hides confidence and can be order-sensitive; decision models expose probabilities and report reorder stability.</p></div>
+    </div>
+  </div>
+
+  <div class="card" data-card="35-5">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">If a decision is fundamentally a score, can the model output a probability for each option directly?</div><div class="card-q-hint">For four options, what should the four probabilities add up to? Use that constraint to think about the output.</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="Mark complete"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">Background</div>A decision model takes a <strong>state</strong> (for example, a document, record, or agent context, optionally with an image) and a <strong>question</strong> (choose among options, make a yes/no judgment, or score on an ordered scale), then outputs a probability for each option in one pass—instead of generating text. Drex (Nace AI, 2026) is a family of four open decision models whose output is a probability distribution.</div>
+      <div class="content-section"><p>The previous four cards exposed four problems with making decisions through token-by-token generation. This is the turn: <strong>what does the task itself actually need?</strong></p><p><strong>Because</strong> choosing among four options, checking a box, or assigning a score naturally calls for a score or probability for each option. A probability distribution has a hard constraint: <strong>the values add up to 1</strong>. If probability is what we need, the model can output probability directly rather than hide it inside a sentence. <strong>Imagine</strong> a judge holding up a “9.5” card instead of writing a paragraph that says “I think this performance deserves 9.5.” Now let's define the decision model's input and output.</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 Cost 5: probability is a natural format for decisions</div>
+        <div class="step"><div class="step-title">Step 1: A distribution over four options</div>
+          <table><tr><th>Option</th><th>Probability</th></tr><tr><td>A</td><td>0.05</td></tr><tr><td>B</td><td><strong>0.72</strong></td></tr><tr><td>C</td><td>0.15</td></tr><tr><td>D</td><td>0.08</td></tr><tr><td>Total</td><td>0.05 + 0.72 + 0.15 + 0.08 = <strong>1.00</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">Arithmetic: 0.05 + 0.72 + 0.15 + 0.08 = <strong>1.00</strong>. The sum-to-one constraint makes a distribution a natural representation for “choose one”: take the maximum (argmax) to get the answer, while the values also express relative confidence.</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2: Decision-model vs. autoregressive input and output</div>
+          <table><tr><th></th><th>Autoregressive LLM</th><th>Decision model</th></tr><tr><td>Input</td><td>The question (text)</td><td>State + question + options</td></tr><tr><td>Output</td><td>A piece of text</td><td>A probability for each option</td></tr><tr><td>Get the answer</td><td>Parse the text</td><td>Take argmax or use the probabilities</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">The decision model makes the answer a <strong>numeric output</strong>, skipping both generation and text parsing.</div>
+        </div>
+      </div>
+      <div class="anim-panel" id="probabilityDemo">
+        <div class="anim-head"><div class="anim-title">🎬 Step-by-step: distribution → sum to 1 → argmax</div><div class="anim-controls"><button class="anim-btn" id="probPrev" type="button">← Previous</button><button class="anim-btn primary" id="probNext" type="button">Next →</button></div></div>
+        <div class="anim-stepbar" id="probStepbar" aria-label="Walkthrough progress"></div>
+        <div class="anim-stage" aria-live="polite"><div class="prob-demo-visual"><div class="prob-demo-row" data-option="A"><strong>A</strong><div class="prob-track"><i class="prob-bar" style="--prob:5%"></i></div><span>0.05</span></div><div class="prob-demo-row" data-option="B"><strong>B</strong><div class="prob-track"><i class="prob-bar" style="--prob:72%"></i></div><span>0.72</span></div><div class="prob-demo-row" data-option="C"><strong>C</strong><div class="prob-track"><i class="prob-bar" style="--prob:15%"></i></div><span>0.15</span></div><div class="prob-demo-row" data-option="D"><strong>D</strong><div class="prob-track"><i class="prob-bar" style="--prob:8%"></i></div><span>0.08</span></div><div class="prob-total" id="probTotal">0.05 + 0.72 + 0.15 + 0.08 = 1.00</div></div><div class="prob-demo-argmax" id="probArgmax">argmax → choose B (the largest probability)</div></div>
+        <div class="anim-caption" id="probCaption" aria-live="polite"></div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 The core mismatch</div><p>A decision task does not fundamentally need a sentence; it needs a <strong>probability distribution</strong>. Autoregressive generation hides probability in text. A decision model puts probabilities directly in the output, addressing the four issues—cost, drift, confidence, and option order—through its output design.</p></div>
+    </div>
+  </div>
+
+  <div class="card" data-card="35-6">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">How do you train a model specifically for decisions—and help it generalize to new questions?</div><div class="card-q-hint">Could one predictor be shared across different tasks: checking whether a tool was used correctly, ranking candidates, and judging reasoning?</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="Mark complete"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">Background</div><strong>JEV</strong> (TypeSafe, 2026) was the first model to demonstrate this route: a hosted, closed-weight system that could be called by API but did not publish its weights. It showed that a model could output probabilities instead of prose; its name refers to economist William Stanley Jevons and the Jevons paradox. The open-source effort then offered two paths. <strong>Drex</strong> (Nace AI, arXiv:2611.07854) is a family of four open-source foundation decision models. Its paper reports performance competitive with frontier models on real-world decision data, along with speed, calibration, and stability when options are reordered. Nace AI describes Drex 2.0 as a <strong>35B</strong>-parameter model with about <strong>3B</strong> parameters activated per token (MoE, or mixture of experts: only some experts are activated at a time). <strong>DPDM</strong> (Decoupled Predictive Decision Making; Stable AI and Tsinghua University, arXiv:2611.02075) separates the system into a language model for semantic representations and a frozen, shared conditional predictor; the source describes no weight updates throughout the method.</div>
+      <div class="content-section"><p>The previous card established probability output as the direction. Now ask: <strong>how might such a decision model be built?</strong></p><p><strong>Because</strong> an agent makes different kinds of decisions—whether a tool was used correctly, which candidate is better, or whether reasoning is sound—training a separate model for each could be costly. A general predictor could be reused. <strong>Imagine</strong> one judge who can score gymnastics, diving, and figure skating: each sport does not need a different judge for the general act of scoring. Let's compare three paths: the closed-weight JEV, open-source Drex, and the decoupled DPDM design.</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 Cost 6: three approaches and their reported numbers</div>
+        <div class="step"><div class="step-title">Step 1: JEV—the closed-weight pioneer</div>
+          <table><tr><th>Item</th><th>Value</th></tr><tr><td>Organization</td><td>TypeSafe (hosted, closed-weight; API access)</td></tr><tr><td>Positioning</td><td>A System 1 decision-model pioneer</td></tr><tr><td>Decision Index</td><td>Jev 1.14 = <strong>60.7</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">JEV does not publish its weights for local deployment, but it helped bring the decision-model approach into view: output probabilities directly rather than write prose. Its closed-weight status motivated open-model efforts.</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2: Drex—an open-model challenge to the pioneer</div>
+          <table><tr><th>Item</th><th>Value</th></tr><tr><td>Model family</td><td>4 open-source decision models</td></tr><tr><td>Drex 2.0 total parameters</td><td><strong>35B</strong></td></tr><tr><td>Parameters activated per token (MoE)</td><td>About <strong>3B</strong></td></tr><tr><td>Single decision latency (Drex Max)</td><td>About <strong>183 ms</strong></td></tr></table>
+          <table><tr><th>Decision Index</th><th>Score</th></tr><tr><td>Drex Max</td><td><strong>70.8</strong></td></tr><tr><td>Jev 1.14</td><td>60.7</td></tr><tr><td>Difference</td><td>70.8 − 60.7 = <strong>+10.1</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">Arithmetic: 35B total parameters and about 3B activated gives 35 ÷ 3 ≈ <strong>11.7×</strong> total-to-active parameter ratio. On the Decision Index, Drex Max's 70.8 is <strong>+10.1</strong> above Jev 1.14's 60.7, according to the cited scores.</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3: DPDM's architecture and reported result</div>
+          <table><tr><th>Component</th><th>Role</th></tr><tr><td>Language model (semantic encoder)</td><td>Turns a record into a semantic representation</td></tr><tr><td>Shared conditional predictor (frozen)</td><td>Predicts decision targets from that representation</td></tr><tr><td>Key point</td><td><strong>No weight updates throughout the method</strong></td></tr></table>
+          <table><tr><th>Metric</th><th>Value</th></tr><tr><td>Mean accuracy across 50 benchmarks (few-shot baseline)</td><td>78.80%</td></tr><tr><td>With DPDM</td><td><strong>84.92%</strong></td></tr><tr><td>Gain</td><td>84.92 − 78.80 = <strong>+6.12 percentage points</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">Arithmetic: 84.92% − 78.80% = <strong>+6.12 percentage points</strong>. The predictor stays frozen; the paper describes using general reasoning capability together with evidence from the task.</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4: The fork from reasoning models (Lesson 12)</div>
+          <table><tr><th>Path</th><th>Approach</th><th>Direction</th></tr><tr><td>Reasoning model (Lesson 12)</td><td>Longer chain of thought (CoT)</td><td><strong>More generation</strong></td></tr><tr><td>Decision model (this lesson)</td><td>Skip text generation; output probabilities</td><td><strong>Less output</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">These are different responses to difficult tasks: Lesson 12 adds more “thinking” steps; this lesson removes generated prose and predicts directly. One adds generation; the other reduces it.</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 Key idea</div><p>A decision model is not simply a smaller LLM; it changes the <strong>output contract</strong>: input a state, question, and options; output a probability distribution. JEV demonstrated the hosted route; Drex reports a 35B MoE model with about 3B active per token, a reported 183 ms decision, and a Decision Index score 10.1 above Jev 1.14; DPDM reports a +6.12 percentage-point gain across 50 benchmarks with a frozen predictor. Decision models and reasoning models take opposite directions: <strong>more generated reasoning vs. less generated output.</strong></p></div>
+      <div class="card-bg">
+        <div class="bg-label">Sources cited in the Chinese source lesson</div>
+        <ul>
+          <li><a href="https://arxiv.org/pdf/2611.00505">JEV / TypeSafe paper</a>; <a href="https://36kr.com/p/4011046457872258">Jevons naming context</a>.</li>
+          <li><a href="https://arxiv.org/pdf/2611.07854">Drex paper</a>; <a href="https://www.nace.ai/drex">Nace AI Drex model page</a>; <a href="https://www.nace.ai/developers">Decision Index reference</a>.</li>
+          <li><a href="https://extrapolator.ai/2026/11/06/drex-ships-four-open-decision-models-with-183ms-inference/">Reported Drex latency</a>.</li>
+          <li><a href="https://arxiv.org/abs/2611.02075v1">DPDM paper</a>; <a href="https://aiweekly.co/editors-blog/found-first-one-frozen-predictor-lifts-agent-mean-accuracy-6-12pp-across-50">reported benchmark results</a>.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer-nav"><p style="font-size:14px;">End of the translated pilot lesson · 1 of 48 lessons currently translated</p><a href="./">← English pilot home</a><a href="../lesson-35.html">Read Lesson 35 in Chinese</a></div>
+</div>

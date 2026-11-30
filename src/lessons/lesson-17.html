@@ -68,7 +68,7 @@
         <div class="label">🧮 第二笔账：低秩到底省了多少参数</div>
         <div class="step"><div class="step-title">Step 1：全量要学多少个参数</div>
           <table><tr><th>项</th><th>形状</th><th>参数量</th></tr><tr><td>全量更新 ΔW</td><td>4096 × 4096</td><td><strong>16,777,216</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：4096 × 4096 = <strong>16,777,216</strong> ≈ 16.8M 个参数——<strong>一个投影（projection）矩阵就要学这么多</strong>。7B 模型有 128 个这样的矩阵（32 层 × 4 个投影），全量微调要为每一个都维护梯度与优化器状态，这正是第 1 张卡片里 112 GB 的来源。</div>
+          <div class="step-desc" style="margin-top:4px;">算术：4096 × 4096 = <strong>16,777,216</strong> ≈ 16.8M 个参数——<strong>一个投影（projection）矩阵就要学这么多</strong>。7B 模型有 128 个这样的矩阵（32 层 × 4 个投影），全量微调要为每一个都维护梯度与优化器状态。这 128 个矩阵约占 7e9 参数的三成；而第 1 张卡片里的 112 GB 对应全部 7e9 参数 × 16 字节（权重 + 梯度 + 优化器状态），不是这 128 个矩阵单独贡献的。</div>
         </div>
         <div class="step"><div class="step-title">Step 2：ΔW = BA 只要学多少</div>
           <table><tr><th>因子</th><th>形状</th><th>参数量（r = 8）</th></tr><tr><td>A（降维）</td><td>8 × 4096</td><td>32,768</td></tr><tr><td>B（升维）</td><td>4096 × 8</td><td>32,768</td></tr><tr><td><strong>合计</strong></td><td>—</td><td><strong>65,536</strong></td></tr></table>

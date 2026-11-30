@@ -23,7 +23,7 @@
         <div class="roadmap-arrow">↓</div>
         <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">既然「<b>把系统包成 Server</b>」，<strong>所以</strong>紧接着要问谁能调什么：本地用 stdio、远程用 Streamable HTTP，再用 OAuth 的 token 与用户同意划清权限边界。<b class="rn-key">传输与鉴权配套</b>。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">既然接入、原语、鉴权都已就位，「<b>传输与鉴权配套</b>」，<strong>所以</strong>最后看协议自身的可运维性：早期有状态会话要求粘性路由与共享存储，2026-07-28 版改成无状态，请求自带路由信息、列表结果可按 cache 的 ttlMs 缓存。<b class="rn-key">协议也要能横向扩</b>。</span></div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">既然传输与鉴权已落地，<strong>所以</strong>还要看协议自身的可运维性：早期有状态会话要求粘性路由与共享存储，2026-07-28 版改成无状态，请求自带路由信息、列表结果可按 cache 的 ttlMs 缓存。<b class="rn-key">协议也要能横向扩</b>。</span></div>
       </div>
     </div>
 
@@ -90,7 +90,7 @@
         </div>
         <div class="step"><div class="step-title">Step 3：一条请求其实是 2 条消息</div>
           <table><tr><th>动作</th><th>消息数</th><th>说明</th></tr><tr><td>请求</td><td>1</td><td>客户端 → 服务器</td></tr><tr><td>响应</td><td>1</td><td>服务器 → 客户端</td></tr><tr><td>合计</td><td><strong>2</strong></td><td>一次调用 2 条消息</td></tr><tr><td>连调 3 个工具</td><td><strong>6</strong></td><td>2 × 3</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：一次工具调用最少 2 条消息（请求 + 响应），连调 3 个工具就是 6 条。注意「消息数」是协议层的计数，<strong>不等于</strong>进模型 <b>context</b> 的 token——真实会话在 tools/call 前通常还有 initialize、tools/list 等消息，而真正进 context 的是工具返回的结果，两者别混为一谈。</div>
+          <div class="step-desc" style="margin-top:4px;">算术：一次工具调用最少 2 条消息（请求 + 响应），连调 3 个工具就是 6 条。注意「消息数」是协议层的计数，<strong>不等于</strong>进模型 <b>context</b> 的 token——旧版（2026-07-28 之前）会话在 tools/call 前还有 initialize 握手与 tools/list 等消息；2026-07-28 版已移除握手，协议信息改由每个请求的 _meta 携带。真正进 context 的是工具返回的结果，两者别混为一谈。</div>
         </div>
       </div>
       <div class="highlight-box"><div class="label">🎯 关键认知</div><p>MCP 是一个「宿主—客户端—服务器」三层协议：<strong>宿主管编排、客户端管连接、服务器管能力</strong>。消息走 JSON-RPC 2.0（请求必填 jsonrpc / method，且带 id；params 视方法可有），每个响应用 id 配对——理解这条固定的路，后面所有工程问题（原语、鉴权、扩容）都会落到某一个角色身上。</p></div>

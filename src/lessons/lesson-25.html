@@ -142,7 +142,7 @@
         </div>
         <div class="step"><div class="step-title">Step 2：树搜索一次要评估多少候选</div>
           <table><tr><th>项</th><th>数值</th></tr><tr><td>分支数 b</td><td>5</td></tr><tr><td>搜索步数 T</td><td>3</td></tr><tr><td>被评估的中间想法（量级）</td><td>b × T = 5 × 3 = <strong>15</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术（示意，按论文 b=5、T=3 的配置量级）：一次解题最多要评估约 <strong>15</strong> 个中间想法，而单链 CoT 只往 <b>context</b> 里写 1 条——收益来自「多生成 + 评估 + 回溯」。</div>
+          <div class="step-desc" style="margin-top:4px;">算术（示意：每步 b 条 × T 步 = 5 × 3；论文 ToT(b=5) 实测约 75 个节点）：按这个粗算口径，一次解题要评估约 <strong>15</strong> 个中间想法，而单链 CoT 只往 <b>context</b> 里写 1 条——收益来自「多生成 + 评估 + 回溯」。</div>
         </div>
         <div class="step"><div class="step-title">Step 3：用 token 换正确率</div>
           <table><tr><th>方法</th><th>相对推理次数</th><th>成功率</th></tr><tr><td>CoT</td><td>1×</td><td>4%</td></tr><tr><td>ToT（b = 5）</td><td>明显更高（多次前向）</td><td><strong>74%</strong></td></tr></table>

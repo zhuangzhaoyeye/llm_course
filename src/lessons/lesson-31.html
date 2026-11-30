@@ -15,7 +15,7 @@
       <div class="roadmap-flow">
         <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">要把一个研究想法变成能跑的方案，<strong>这就要求</strong>先承认一件事：每一步都有好几个选择，可能性是连乘出来的——b 个分支走 d 层就是 <b>b^d</b> 条路径，b=5、d=4 时是 625 条，穷举不动，一条条试要烧掉海量 <b>tokens</b>。<b class="rn-key">空间大得穷举不动</b>。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">既然「<b>空间大得穷举不动</b>」，<strong>所以</strong>不能只赌一次——<strong>这就要求</strong>多试几次，把单次 16.9% 的命中率抬到 8 次 34.1%；可这提升远小于独立假设的 77.3%，说明几次试探高度相关、共享同一套错误（而且每次都要烧 <b>tokens</b>）。<b class="rn-key">多试几次收益有限</b>。</span></div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">既然「<b>空间大得穷举不动</b>」，<strong>所以</strong>不能只赌一次——<strong>这就要求</strong>多试几次，把单次 16.9% 的命中率抬到 8 次 34.1%；可这提升远小于独立假设的 77.3%——主因是<strong>竞赛难度异质</strong>（难题怎么试都不中），不能按独立上限估收益（而且每次都要烧 <b>tokens</b>）。<b class="rn-key">多试几次收益有限</b>。</span></div>
         <div class="roadmap-arrow">↓</div>
         <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">既然「<b>多试几次收益有限</b>」，<strong>因此</strong>零散重试还不够——<strong>这就要求</strong>把每次得到的证据留下来，用一棵 <b>假设树</b> 累积假设、工件、证据与洞见，把长历史移出 <b>context</b>、写进持久结构；Arbor 靠它把六项任务的 held-out 增益做到 Codex/Claude Code 的 2.5 倍以上。<b class="rn-key">要用累积的树而非孤立尝试</b>。</span></div>
         <div class="roadmap-arrow">↓</div>
@@ -23,7 +23,7 @@
         <div class="roadmap-arrow">↓</div>
         <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">既然「<b>按期望增益砍枝</b>」，<strong>那么</strong>同时管好几条枝就会撑爆一个脑子——<strong>这就要求</strong>把控制与状态分开：一个长驻协调器管策略，N 个短命执行器在隔离的 worktree 里跑实验，让厚状态落在 <b>context</b> 之外。<b class="rn-key">控制薄、状态厚</b>。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">既然「<b>控制薄、状态厚</b>」，<strong>那么</strong>下一个问题就是这套编排到底值不值——<strong>这就要求</strong>用实验而非直觉判断：同样的 <b>tokens</b> 预算、同样的模型下，单 Agent + 好编码环境能追平多智能体；换个条件，多智能体又领先。<b class="rn-key">编排值不值要看实验</b>。</span></div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">既然「<b>控制薄、状态厚</b>」，<strong>那么</strong>下一个问题就是这套编排到底值不值——<strong>这就要求</strong>用实验而非直觉判断：同样的时间预算（24 小时）、同样的模型下，单 Agent + 好编码环境能追平多智能体；换个条件，多智能体又领先。<b class="rn-key">编排值不值要看实验</b>。</span></div>
       </div>
     </div>
 
@@ -90,10 +90,10 @@
         </div>
         <div class="step"><div class="step-title">Step 3：实测与上限差在哪</div>
           <table><tr><th>项</th><th>数值</th></tr><tr><td>独立假设上限</td><td>约 77.3%</td></tr><tr><td>实测 pass@8</td><td>34.1%</td></tr><tr><td>差距</td><td>77.3 − 34.1 ≈ <strong>43.2</strong> ≈ 43 个百分点</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：实测 34.1% 远低于该直觉上限 77.3%——<strong>说明几次尝试高度相关，反复犯同一类错</strong>。所以"多试几次"有用，但绝不能按独立上限估它的收益；要真正提升，得让每次尝试<strong>学到点新东西</strong>。这正好把问题推给下一张卡片。</div>
+          <div class="step-desc" style="margin-top:4px;">算术：实测 34.1% 远低于该直觉上限 77.3%。差距的一大来源是<strong>竞赛难度异质</strong>：77.3% 是把所有竞赛都当成同一个 p=16.9% 的插值；实际各竞赛成功率差异很大，难题怎么试都不中，即使 8 次完全独立，按各竞赛分别算也到不了这个数（1−(1−p)⁸ 是凹函数，用均值代入会高估）。所以"多试几次"有用，但不能按独立上限估它的收益；要真正提升，得让每次尝试<strong>学到点新东西</strong>。这正好把问题推给下一张卡片。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有"多次采样"这一步，分数会从 16.9% 抬到 34.1%；但没有"让每次试探相互独立、各学一点"这一步，收益就被相关性锁死——远远够不到独立上限 77.3%。<strong>次数能买到的，只是误差，不是新知。</strong></p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有"多次采样"这一步，分数会从 16.9% 抬到 34.1%；但离独立上限 77.3% 还差一大截——差距首先来自竞赛难度异质，难题怎么试都不中。<strong>次数能买到的只是更多抽签机会；要让每次尝试学到点新东西，才可能突破这一档。</strong></p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','31-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','31-2')">🤔 你可能还想问</button></div>
       <div id="tab-ai-31-2" class="llm-section"><button class="llm-btn" onclick="startChat('31-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="31-2"><div class="chat-toolbar"><button onclick="copyChat('31-2')">📋 复制对话</button><button onclick="clearChat('31-2')">🗑 清空</button><button onclick="stopLLM('31-2')" id="stop-btn-31-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('31-2')" id="regenerate-btn-31-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="31-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 pass@k 有疑问？比如「k 取多少」「为什么实测远低于独立上限」？<br><br>说清你的场景，我帮你估采样收益。</div></div><div class="chat-input-row"><textarea data-input="31-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('31-2')}" rows="1" placeholder="例如：为什么 pass@8 没到 77%？"></textarea><button onclick="sendLLM('31-2')">发送</button></div></div></div>
       <div id="tab-qna-31-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('31-2')">🔄 换一批</button></div><div class="qna-list" data-qna="31-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
@@ -118,7 +118,7 @@
         </div>
         <div class="step"><div class="step-title">Step 3：六项真实任务的总账</div>
           <table><tr><th>项</th><th>结果</th></tr><tr><td>任务数</td><td>6 项（模型训练 / harness 工程 / 数据合成）</td></tr><tr><td>对比对象</td><td>Codex 与 Claude Code（同接口、同预算）</td></tr><tr><td>平均相对 held-out 增益</td><td>Arbor <strong>&gt;2.5×</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：2.5× 是论文给出的下界（原文为"more than 2.5×"）。<strong>同样的模型、同样的资源，多出来的只是"把证据累积成树"这一件结构</strong>——这就是树搜索的价值。</div>
+          <div class="step-desc" style="margin-top:4px;">算术：2.5× 是论文给出的下界（原文为"more than 2.5×"）。<strong>同样的任务接口、同样的资源预算，差别在于 Arbor 用协调器 + 隔离执行器把证据累积成树</strong>——这就是树搜索的价值。</div>
         </div>
       </div>
       <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有假设树，一条枝的教训能传给另一条枝、搜索边界持续精化；没有它，链式重试反复犯同一个错，预算全烧在重复试错上。树搜索真正强的不是"多试"，而是<strong>让每次尝试都成为下一次的起点</strong>。</p></div>
@@ -132,7 +132,7 @@
   <div class="card" data-card="31-4">
     <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">什么时候该把一个方向砍掉？</div><div class="card-q-hint">提示：把"已经花掉"和"再走一步要花"分开看，哪个才该出现在决定里？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div><strong>弱方向拒绝（weak-direction rejection）</strong>：研究里大量候选方向一开始就该被砍掉，判据不是"已经投入了多少"，而是<strong>期望增益</strong> = 成功概率 × 成功收益 − 成本。Arbor 的协调器正是按"证据是否支持继续"来精化搜索边界、拒绝弱方向。</div>
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>弱方向拒绝（weak-direction rejection）</strong>：研究里大量候选方向一开始就该被砍掉，判据不是"已经投入了多少"，而是<strong>期望增益</strong> = 成功概率 × 成功收益 − 成本。Arbor 的协调器按证据决定<strong>扩展（expand）、剪枝（prune）还是合并（merge）</strong>；课程沿用综述 "rejection of weak directions" 的说法，把这一判据称为"弱方向拒绝"。</div>
       <div class="content-section"><p>上一张卡片让假设树越长越大，但枝不能无限长。<strong>什么时候该把一个方向砍掉？</strong></p><p><strong>因为</strong>资源有限，把算力压在低期望的枝上，就等于从高期望的枝挪走。判断只看"再走一步"的未来账，不看沉没成本。<strong>就像</strong>等一班总误点的公交：已经等了 20 分钟不是继续等的理由，要看"下一班还有多久"。省下的 <b>tokens</b> 应该转给更可能出结果的方向。</p></div>
       <div class="calc-block">
         <div class="label">🧮 第四笔账：期望增益怎么算（示意）</div>
@@ -201,11 +201,11 @@
           <div class="step-desc" style="margin-top:4px;">算术：(28.78−19.31)÷19.31≈0.49，即 +49%；55.06÷33.89≈1.62，即 +62%。<strong>这是多智能体领先的一面。</strong></div>
         </div>
         <div class="step"><div class="step-title">Step 3：判决 —— 没有普遍答案，答案是条件函数</div>
-          <table><tr><th>条件</th><th>谁追平 / 领先</th><th>依据</th></tr><tr><td>强 backbone + 好编码环境 + 相同 tokens 预算</td><td>单 Agent 能<strong>追平</strong>多智能体</td><td>arXiv:2609.40303</td></tr><tr><td>backbone 较弱需工作流先验，或任务需高并发与上下文隔离</td><td>多智能体<strong>领先</strong></td><td>arXiv:2609.26781</td></tr></table>
+          <table><tr><th>条件</th><th>谁追平 / 领先</th><th>依据</th></tr><tr><td>强 backbone + 好编码环境 + 相同时间预算</td><td>单 Agent 能<strong>追平</strong>多智能体</td><td>arXiv:2609.40303</td></tr><tr><td>backbone 较弱需工作流先验，或任务需高并发与上下文隔离</td><td>多智能体 / 复杂 harness <strong>领先</strong></td><td>弱 backbone：arXiv:2609.40303；高并发：arXiv:2609.26781</td></tr></table>
           <div class="step-desc" style="margin-top:4px;">算术无关的一条判决：同预算下把"模型能力"提上去，编排的边际收益会变小；反过来，当任务必须并行、必须把不同上下文隔开时，多智能体（多角色协调，coordination）才会拉开差距。<strong>所以该问的不是"多智能体有没有用"，而是"在我的条件下有没有用"。</strong></div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 冲突对照：两种条件，两个结论</div><p><strong>有 X</strong>（强 backbone + 一个能读写文件、执行代码的编码环境 + 相同 tokens 预算）→ 单 Agent 能追平甚至超过多智能体编排；<strong>没有 X</strong>（backbone 较弱、需要工作流先验，或任务要求高并发与上下文隔离）→ 多智能体明显领先。两边的实验都可复现，差别只在条件——<strong>用实验定，不用直觉定。</strong></p></div>
+      <div class="highlight-box"><div class="label">🎯 冲突对照：两种条件，两个结论</div><p><strong>有 X</strong>（强 backbone + 一个能读写文件、执行代码的编码环境 + 相同时间预算）→ 单 Agent 能追平甚至超过多智能体编排；<strong>没有 X</strong>（backbone 较弱、需要工作流先验，或任务要求高并发与上下文隔离）→ 多智能体明显领先。两篇论文都报告了可复现的实验设置与代码，差别只在条件——<strong>用实验定，不用直觉定。</strong></p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','31-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','31-6')">🤔 你可能还想问</button></div>
       <div id="tab-ai-31-6" class="llm-section"><button class="llm-btn" onclick="startChat('31-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="31-6"><div class="chat-toolbar"><button onclick="copyChat('31-6')">📋 复制对话</button><button onclick="clearChat('31-6')">🗑 清空</button><button onclick="stopLLM('31-6')" id="stop-btn-31-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('31-6')" id="regenerate-btn-31-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="31-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对"多智能体值不值"有疑问？比如「我的场景该上几个」「怎么控制变量做对比」？<br><br>说清你的任务与预算，我帮你设计对照实验。</div></div><div class="chat-input-row"><textarea data-input="31-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('31-6')}" rows="1" placeholder="例如：我的场景要不要上多智能体？"></textarea><button onclick="sendLLM('31-6')">发送</button></div></div></div>
       <div id="tab-qna-31-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('31-6')">🔄 换一批</button></div><div class="qna-list" data-qna="31-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>

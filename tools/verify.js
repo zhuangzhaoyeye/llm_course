@@ -2,7 +2,7 @@
 /**
  * verify.js — 渲染层质量门（Playwright；自带静态服务器，无需手动起 http.server）
  *
- * 分工（见 .trae/rules/30-dev-rules.md）：
+ * 分工（见 .hermes/rules/30-dev-rules.md）：
  *   content_verify.js  管「写得对不对」——零依赖，静态解析，先跑
  *   verify.js          管「渲染对不对」——真浏览器：布局、对比度、响应式、Console 错误、交互
  *

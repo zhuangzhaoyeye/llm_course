@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker, { Limiter } from './worker.js';
+import { DEFAULTS } from './limiter.js';
 
 const SECRET = 'sk-TEST-SECRET-DO-NOT-LEAK-1234567890';
 const ORIGIN = 'https://zhuangzhaoyeye.github.io';
@@ -51,15 +52,15 @@ test('正常请求：转发到 DeepSeek，key 只出现在发往上游的请求�
   assert.equal(upstreamCalls[0].init.headers['x-api-key'], SECRET);
 });
 
-test('上游收到的请求体：模型写死、思考关闭、搜索由服务端注入、user_id 是哈希而非 IP', async () => {
+test('上游收到的请求体：模型写死、思考开启、搜索由服务端注入、user_id 是哈希而非 IP', async () => {
   stubUpstream();
   const body = JSON.stringify({ model: 'deepseek-v4-pro', tools: [{ type: 'bash_20250124', name: 'bash' }], max_tokens: 99999, messages: [{ role: 'user', content: 'hi' }] });
   await worker.fetch(req({ body, ip: '1.2.3.4' }), makeEnv());
   const sent = JSON.parse(upstreamCalls[0].init.body);
   assert.equal(sent.model, 'deepseek-flash');
-  assert.equal(sent.max_tokens, 2048);
-  assert.deepEqual(sent.thinking, { type: 'disabled' });
-  assert.deepEqual(sent.tools, [{ type: 'web_search_20250305', name: 'web_search', max_uses: 2 }]);
+  assert.equal(sent.max_tokens, 20480);
+  assert.deepEqual(sent.thinking, { type: 'enabled' });
+  assert.deepEqual(sent.tools, [{ type: 'web_search_20250305', name: 'web_search', max_uses: 20 }]);
   assert.match(sent.metadata.user_id, /^[0-9a-f]{16}$/);
   assert.equal(JSON.stringify(sent).includes('1.2.3.4'), false);
 });
@@ -69,6 +70,38 @@ test('环境变量 WEB_SEARCH=false 可一键关掉联网搜索', async () => {
   await worker.fetch(req(), makeEnv({ WEB_SEARCH: 'false' }));
   const sent = JSON.parse(upstreamCalls[0].init.body);
   assert.equal('tools' in sent, false);
+});
+
+test('流式：上游返回 SSE 时原样转发（不 await text 缓冲），并带上禁缓存头', async () => {
+  const enc = new TextEncoder();
+  const chunks = [
+    'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"你"}}\n\n',
+    'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"好"}}\n\n',
+  ];
+  upstreamCalls = [];
+  globalThis.fetch = async (url, init) => {
+    upstreamCalls.push({ url: String(url), init });
+    const body = new ReadableStream({ start(c) { chunks.forEach((x) => c.enqueue(enc.encode(x))); c.close(); } });
+    return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  };
+  const res = await worker.fetch(req({ body: JSON.stringify({ stream: true, messages: [{ role: 'user', content: 'hi' }] }) }), makeEnv());
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /text\/event-stream/);
+  assert.equal(res.headers.get('x-accel-buffering'), 'no');
+  assert.equal(res.headers.get('access-control-allow-origin'), ORIGIN);
+  const text = await res.text();
+  assert.equal(text.includes('"text":"你"') && text.includes('"text":"好"'), true);
+});
+
+test('非流式请求即使上游是 SSE 也走整段读取（不误判为流式）', async () => {
+  upstreamCalls = [];
+  globalThis.fetch = async (url, init) => {
+    upstreamCalls.push({ url: String(url), init });
+    return new Response('data: {"type":"message_stop"}\n\n', { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  };
+  const res = await worker.fetch(req(), makeEnv());
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('x-accel-buffering'), null);
 });
 
 test('来源不在白名单：403，且不会调用上游', async () => {
@@ -106,14 +139,14 @@ test('超大请求体：413', async () => {
   assert.equal(upstreamCalls.length, 0);
 });
 
-test('同一 IP 每分钟第 6 次（默认上限 5）：429 + retry-after，且不调用上游', async () => {
+test(`同一 IP 每分钟第 ${DEFAULTS.PER_IP_PER_MINUTE + 1} 次（默认上限 ${DEFAULTS.PER_IP_PER_MINUTE}）：429 + retry-after，且不调用上游`, async () => {
   stubUpstream();
   const env = makeEnv();
-  for (let i = 0; i < 5; i++) assert.equal((await worker.fetch(req(), env)).status, 200);
+  for (let i = 0; i < DEFAULTS.PER_IP_PER_MINUTE; i++) assert.equal((await worker.fetch(req(), env)).status, 200);
   const res = await worker.fetch(req(), env);
   assert.equal(res.status, 429);
   assert.ok(Number(res.headers.get('retry-after')) > 0);
-  assert.equal(upstreamCalls.length, 5);
+  assert.equal(upstreamCalls.length, DEFAULTS.PER_IP_PER_MINUTE);
   const j = await res.json();
   assert.equal(j.error.reason, 'per_minute');
 });
@@ -121,7 +154,7 @@ test('同一 IP 每分钟第 6 次（默认上限 5）：429 + retry-after，且
 test('不同 IP 互不影响', async () => {
   stubUpstream();
   const env = makeEnv();
-  for (let i = 0; i < 5; i++) await worker.fetch(req({ ip: '1.1.1.1' }), env);
+  for (let i = 0; i < DEFAULTS.PER_IP_PER_MINUTE; i++) await worker.fetch(req({ ip: '1.1.1.1' }), env);
   assert.equal((await worker.fetch(req({ ip: '1.1.1.1' }), env)).status, 429);
   assert.equal((await worker.fetch(req({ ip: '2.2.2.2' }), env)).status, 200);
 });
@@ -139,24 +172,24 @@ test('全站日上限到顶：所有人都 429，原因 global_day，提示里�
   assert.equal(upstreamCalls.length, 3);
 });
 
-test('默认配置下：整站第 101 次请求被拒（全站每天一共 100 次），之前 100 次全部放行', async () => {
+test(`默认配置下：整站第 ${DEFAULTS.GLOBAL_PER_DAY + 1} 次请求被拒（全站每天一共 ${DEFAULTS.GLOBAL_PER_DAY} 次），之前 ${DEFAULTS.GLOBAL_PER_DAY} 次全部放行`, async () => {
   stubUpstream();
-  const env = makeEnv({ PER_IP_PER_DAY: '1000', PER_IP_PER_MINUTE: '1000' });
+  const env = makeEnv({ PER_IP_PER_DAY: '100000', PER_IP_PER_MINUTE: '100000' });
   let ok = 0;
-  for (let i = 0; i < 100; i++) if ((await worker.fetch(req({ ip: `7.7.${i >> 8}.${i & 255}` }), env)).status === 200) ok++;
-  assert.equal(ok, 100);
+  for (let i = 0; i < DEFAULTS.GLOBAL_PER_DAY; i++) if ((await worker.fetch(req({ ip: `7.7.${i >> 8}.${i & 255}` }), env)).status === 200) ok++;
+  assert.equal(ok, DEFAULTS.GLOBAL_PER_DAY);
   const res = await worker.fetch(req({ ip: '8.8.8.8' }), env);
   assert.equal(res.status, 429);
   assert.equal((await res.json()).error.reason, 'global_day');
-  assert.equal(upstreamCalls.length, 100);
+  assert.equal(upstreamCalls.length, DEFAULTS.GLOBAL_PER_DAY);
 });
 
-test('一个人不能独占全站额度：单 IP 每天 20 次后被拒，其他人还能用', async () => {
+test(`一个人不能独占全站额度：单 IP 每天 ${DEFAULTS.PER_IP_PER_DAY} 次后被拒，其他人还能用`, async () => {
   stubUpstream();
-  const env = makeEnv({ PER_IP_PER_MINUTE: '1000' });
+  const env = makeEnv({ PER_IP_PER_MINUTE: '100000' });
   let ok = 0;
-  for (let i = 0; i < 25; i++) if ((await worker.fetch(req({ ip: '9.9.9.9' }), env)).status === 200) ok++;
-  assert.equal(ok, 20);
+  for (let i = 0; i < DEFAULTS.PER_IP_PER_DAY + 5; i++) if ((await worker.fetch(req({ ip: '9.9.9.9' }), env)).status === 200) ok++;
+  assert.equal(ok, DEFAULTS.PER_IP_PER_DAY);
   assert.equal((await worker.fetch(req({ ip: '9.9.9.10' }), env)).status, 200);
 });
 

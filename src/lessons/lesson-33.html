@@ -34,7 +34,7 @@
   <div class="card" data-card="33-1">
     <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">代码跑通了，结论就成立吗？</div><div class="card-q-hint">提示：跑通只说明"没崩"。想一个能正常结束、不报错、结果却物理上不可能的脚本长什么样？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>科研代码有一类失败专门"不喊出来"：<strong>静默错误</strong>（<code>silent error</code>，指程序正常运行、输出看似合理，但物理含义已被悄悄改坏，见 Paimon，arXiv:2606.09422）。它比崩溃更危险，因为没有任何报错提醒你。定量证据来自 Judge Agent（arXiv:2603.25780，2026-03）：LLM 生成的仿真代码若不做数学校验（适定性 / 收敛 / 误差界），静默失败率高达 <strong>42%</strong>；同一批代码加上自动校验后降到 <strong>1.5%</strong>。该文还引 SciCode：前沿模型解不出半数研究级计算问题。</div>
+      <div class="card-bg"><div class="bg-label">知识背景</div>科研代码有一类失败专门"不喊出来"：<strong>静默错误</strong>（<code>silent error</code>，指程序正常运行、输出看似合理，但物理含义已被悄悄改坏，见 Paimon，arXiv:2606.09422）。它比崩溃更危险，因为没有任何报错提醒你。定量读数来自 Judge Agent（arXiv:2603.25780，2026-03；注意：该文已于 2026-11-09 被作者撤稿，作者称主要结果依赖的研究记录无法核实，以下数字仅作示意）：LLM 生成的仿真代码若不做数学校验（适定性 / 收敛 / 误差界），静默失败率高达 <strong>42%</strong>；同一批代码加上自动校验后降到 <strong>1.5%</strong>。该文还引 SciCode：最强模型在最真实的设置下也只能解出约 <strong>4.6%</strong> 的主问题（多数模型 1.5–3%），不是"接近一半"。</div>
       <div class="content-section"><p>第五部分走到这里，选题、规划、长时程执行都讲过了，但有一条底线必须先立住：<strong>代码跑通了，结论就成立吗？</strong></p><p><strong>因为</strong>"跑通"只证明脚本没在运行时崩掉，不证明它算的是你要的东西。论文里的每个结论，最终都只是写进文档的一串 <b>tokens</b>——而 tokens 本身不会告诉你它错没错。<strong>就像</strong>电子秤没坏、数字也在跳，只是单位被人从克偷偷换成了磅，你看不出任何异样。<code>silent error</code>（静默错误）就是这类失败：正常结束、结果看着合理，物理意义却已经错了。<strong>所以</strong>先把"能跑≠对"这条底线讲透。</p></div>
       <div class="calc-block">
         <div class="label">🧮 第一笔账：能跑 ≠ 对</div>
@@ -44,14 +44,14 @@
         </div>
         <div class="step"><div class="step-title">Step 2：静默失败率能被量到多低</div>
           <table><tr><th>条件</th><th>静默失败率</th></tr><tr><td>无验证的 AI 生成仿真代码（134 个测试用例、12 个领域）</td><td><strong>42%</strong></td></tr><tr><td>加入 Judge Agent（自动数学校验）</td><td><strong>1.5%</strong></td></tr><tr><td>下降倍数</td><td>42 ÷ 1.5 = <strong>28×</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：42% ÷ 1.5% = 28——同一批代码，加一层自动校验，静默失败率降到约 1/28。来源 arXiv:2603.25780。<strong>"能跑≠对"不是玄学，它有可测的读数。</strong></div>
+          <div class="step-desc" style="margin-top:4px;">算术：42% ÷ 1.5% = 28——同一批代码，加一层自动校验，静默失败率降到约 1/28。来源 arXiv:2603.25780（该文已撤稿，读数仅作示意）。<strong>"能跑≠对"不是玄学，它有可测的读数。</strong></div>
         </div>
         <div class="step"><div class="step-title">Step 3：三类 agent 各自有多少篇对不上</div>
-          <table><tr><th>对象</th><th>"结果与工件不符"的论文占比</th><th>117 篇中约几篇</th></tr><tr><td>Codex（GPT-5.4）</td><td>5%</td><td>117 × 0.05 ≈ 5.85 ≈ <strong>6 篇</strong></td></tr><tr><td>Claude Code（Opus 4.6）</td><td>31%</td><td>117 × 0.31 ≈ 36.3 ≈ <strong>36 篇</strong></td></tr><tr><td>Kimi Code（K2.5）</td><td>77%</td><td>117 × 0.77 ≈ 90.1 ≈ <strong>90 篇</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：三类 agent 的占比口径不同、不可相加——117 × 5% ≈ 6 篇、117 × 31% ≈ 36 篇、117 × 77% ≈ 90 篇。即便最"守规矩"的 agent，也有 5% 的论文里数字对不上自己的输出（ResearchArena，arXiv:2605.19156）。这正是必须用<strong>审计</strong>（逐条回查证据）去确认问题的原因。</div>
+          <table><tr><th>对象</th><th>"结果与工件不符"的论文占比</th><th>各 agent 39 篇中约几篇</th></tr><tr><td>Codex（GPT-5.4）</td><td>5%</td><td>39 × 0.05 ≈ 1.95 ≈ <strong>2 篇</strong>（2/39）</td></tr><tr><td>Claude Code（Opus 4.6）</td><td>31%</td><td>39 × 0.31 ≈ 12.1 ≈ <strong>12 篇</strong>（12/39）</td></tr><tr><td>Kimi Code（K2.5）</td><td>77%</td><td>39 × 0.77 ≈ 30.0 ≈ <strong>30 篇</strong>（30/39）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：117 篇 = 3 个 agent × 39 篇，占比的分母是各 agent 自己的 39 篇——39 × 5% ≈ 2 篇、39 × 31% ≈ 12 篇、39 × 77% ≈ 30 篇（三者合计 44 篇）。即便最"守规矩"的 agent，也有 5% 的论文里数字对不上自己的输出（ResearchArena，arXiv:2605.19156）。这正是必须用<strong>审计</strong>（逐条回查证据）去确认问题的原因。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有验证 → 静默失败率从 42% 降到 1.5%；没有 → 近一半错误会溜过去。判据是：<strong>先承认"能跑≠对"，再问一句"这个数字能不能被独立复算或审计确认"。</strong>验证的第 0 步不是加测试，是承认测试可能测不到。</p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有验证 → 静默失败率从 42% 降到 1.5%（读数出自已撤稿论文，示意）；没有 → 近一半错误会溜过去。判据是：<strong>先承认"能跑≠对"，再问一句"这个数字能不能被独立复算或审计确认"。</strong>验证的第 0 步不是加测试，是承认测试可能测不到。</p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','33-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','33-1')">🤔 你可能还想问</button></div>
       <div id="tab-ai-33-1" class="llm-section"><button class="llm-btn" onclick="startChat('33-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="33-1"><div class="chat-toolbar"><button onclick="copyChat('33-1')">📋 复制对话</button><button onclick="clearChat('33-1')">🗑 清空</button><button onclick="stopLLM('33-1')" id="stop-btn-33-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('33-1')" id="regenerate-btn-33-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="33-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对"能跑≠对"有疑问？比如「静默错误怎么发现」「有没有更小的例子」？<br><br>说清你的场景，我帮你判断该在哪一步加校验。</div></div><div class="chat-input-row"><textarea data-input="33-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('33-1')}" rows="1" placeholder="例如：静默错误怎么被查出来？"></textarea><button onclick="sendLLM('33-1')">发送</button></div></div></div>
       <div id="tab-qna-33-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('33-1')">🔄 换一批</button></div><div class="qna-list" data-qna="33-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
@@ -71,7 +71,7 @@
           <div class="step-desc" style="margin-top:4px;">算术无关的一条清单：三要素任意一项缺失，别人都无法重跑出你的结论——<strong>缺一项就等于没复现</strong>。</div>
         </div>
         <div class="step"><div class="step-title">Step 2：三要素同时可靠的概率</div>
-          <table><tr><th>单要素可靠度</th><th>三项同时可靠 ≈ p³</th></tr><tr><td>0.90</td><td>0.90³ = <strong>0.729</strong></td></tr><tr><td>0.99</td><td>0.99³ ≈ <strong>0.970</strong></td></tr></table>
+          <table><tr><th>单要素可靠度</th><th>三项同时可靠 ≈ p³（假设三者独立）</th></tr><tr><td>0.90</td><td>0.90³ = <strong>0.729</strong></td></tr><tr><td>0.99</td><td>0.99³ ≈ <strong>0.970</strong></td></tr></table>
           <div class="step-desc" style="margin-top:4px;">算术：0.90³ = 0.729、0.99³ ≈ 0.970。<strong>每项 90% 看着不错，三项同时只有约 73%</strong>；要做到 97%，每项都得 ≥99%。可靠性是连乘的，这也是复现清单必须逐项签字的原因。</div>
         </div>
         <div class="step"><div class="step-title">Step 3：泄漏检查与 PaperBench 的粒度</div>
@@ -90,7 +90,7 @@
   <div class="card" data-card="33-3">
     <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">谁来判断"这个结论能不能接受"？</div><div class="card-q-hint">提示：自己说自己对不算数。想想要几个独立评审、他们的判断要有一致性才算数。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>科研接受的通用原则是<strong>先评审、后采纳</strong>（<code>evidence-based review before accepting</code>：结论必须由独立证据支撑，且由不参与生产的人来判断）。独立评估者 Beel 等（arXiv:2502.14297，2025）实测 Sakana 的 AI Scientist 后指出：12 个提议实验中 <strong>5 个（42%）</strong>因编码错误失败，生成稿件的质量"像一篇赶出来的本科生论文"。另一面，AI Scientist v1（arXiv:2408.06292）报告其自动评审器用 <strong>5 轮自我反思 + 5 份集成评审</strong> 达到约 <strong>70%</strong> 的判断准确率。</div>
+      <div class="card-bg"><div class="bg-label">知识背景</div>科研接受的通用原则是<strong>先评审、后采纳</strong>（<code>evidence-based review before accepting</code>：结论必须由独立证据支撑，且由不参与生产的人来判断）。独立评估者 Beel 等（arXiv:2502.14297，2025）实测 Sakana 的 AI Scientist 后指出：12 个提议实验中 <strong>5 个（42%）</strong>因编码错误失败，生成稿件的质量"像一篇赶出来的本科生论文"。另一面，AI Scientist v1（arXiv:2408.06292）报告其自动评审器靠 <strong>5 轮自我反思 + 1-shot 示例</strong> 达到约 <strong>70%</strong> 的判断准确率；<strong>集成评审（5 份）主要作用是降方差，论文明确说它并未显著提升准确率</strong>。</div>
       <div class="content-section"><p>上一张卡片把结果变得可复现。但可复现只说明"能重跑"，不说明"值得信"——<strong>谁来判断这个结论能不能接受？</strong></p><p><strong>因为</strong>生产结论的人天然有确认偏误：自己写的代码、自己跑的数、自己下的判断，很容易只看到支持结论的那部分。评审要读的是由 <b>tokens</b> 构成的完整证据链（数据、日志、代码、复现清单），而不是结论那一句话。<strong>就像</strong>比赛不能既当运动员又当裁判——同一双手既跑又判，规则就失效了。<strong>所以</strong>接受之前必须有独立评审，而且要看多个评审的<strong>一致性</strong>。</p></div>
       <div class="calc-block">
         <div class="label">🧮 第三笔账：独立评审与一致性</div>
@@ -100,7 +100,7 @@
         </div>
         <div class="step"><div class="step-title">Step 2：多评审的一致性有多高</div>
           <table><tr><th>情形</th><th>概率</th></tr><tr><td>两名各 70% 准的评审恰好一致</td><td>0.7² + 0.3² = <strong>0.58</strong></td></tr><tr><td>三名各 70% 准的评审多数表决正确</td><td>3 × 0.7² × 0.3 + 0.7³ = <strong>0.784</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术（假设各评审独立、准确率相同）：两名评审一致率 = 0.7² + 0.3² = 0.58；三人多数表决准确率 = 0.784 ≈ 78.4%。<strong>单评审 70% → 三人多数约 78%</strong>，这就是"集成评审"能压低方差的算术原因。</div>
+          <div class="step-desc" style="margin-top:4px;">算术（假设各评审独立、准确率相同）：两名评审一致率 = 0.7² + 0.3² = 0.58；三人多数表决准确率 = 0.784 ≈ 78.4%。<strong>单评审 70% → 三人多数约 78%</strong>，这是"独立多数表决"能提高准确率的算术原因（理想化的独立假设；AI Scientist v1 实测集成 5 份评审并未提高准确率，只降低了方差）。</div>
         </div>
         <div class="step"><div class="step-title">Step 3：评审要"看证据"而不是"看文笔"</div>
           <table><tr><th>项</th><th>数值 / 做法</th></tr><tr><td>AI Scientist 自动评审构成</td><td>5 轮反思 + 5 份集成</td></tr><tr><td>其报告准确率</td><td>约 70%</td></tr><tr><td>独立实测反例</td><td>12 个实验中 <strong>5 个（42%）</strong>编码失败</td></tr></table>
@@ -138,11 +138,11 @@
         <div class="label">🧮 第四笔账：过评审的真实概率</div>
         <div class="step"><div class="step-title">Step 1：真实投稿结果</div>
           <table><tr><th>项</th><th>数值</th></tr><tr><td>投稿篇数</td><td>3</td></tr><tr><td>通过篇数</td><td>1</td></tr><tr><td>评审给分</td><td>6、7、6 → 均分 <strong>6.33/10</strong></td></tr><tr><td>相对位置</td><td>约 top 45%</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：1 ÷ 3 ≈ 0.333 ≈ 33.3%（仅代表这 3 篇的 workshop 结果）。口径：workshop 录用率 60–70%，远高于主会。<strong>"过评审"是真的，但要看清级别。</strong></div>
+          <div class="step-desc" style="margin-top:4px;">算术：1 ÷ 3 ≈ 0.333 ≈ 33.3%（仅代表这 3 篇的 workshop 结果）。口径：workshop 的录用率显著高于主会（具体比例需查该 workshop 统计）。<strong>"过评审"是真的，但要看清级别。</strong></div>
         </div>
         <div class="step"><div class="step-title">Step 2：把通过率算成一个数</div>
-          <table><tr><th>情形（示意）</th><th>通过率</th></tr><tr><td>投 3 篇、录 1 篇（本次实测）</td><td>1 ÷ 3 ≈ 33.3%</td></tr><tr><td>投 43 篇、录 3 篇（示意）</td><td>3 ÷ 43 ≈ <strong>6.98%</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：3 ÷ 43 ≈ 0.0698 = 6.98%（此行为<strong>示意</strong>：以"投 43 篇、录 3 篇"为例，说明一旦放到更严的录用比例，通过率会掉到个位数百分比）。<strong>别被"第一篇过评审"的新闻冲昏头——分母决定一切。</strong></div>
+          <table><tr><th>情形（示意）</th><th>通过率</th></tr><tr><td>投 3 篇、录 1 篇（本次实测）</td><td>1 ÷ 3 ≈ 33.3%</td></tr><tr><td>投 100 篇、录 7 篇（纯示意）</td><td>7 ÷ 100 = <strong>7%</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：7 ÷ 100 = 7%（此行为<strong>纯示意</strong>，与 ICBINB 的真实投稿数无关——真实情况是 43 篇投稿里有 3 篇 AI 生成）。<strong>别被"第一篇过评审"的新闻冲昏头——分母决定一切。</strong></div>
         </div>
         <div class="step"><div class="step-title">Step 3：高分 ≠ 可信</div>
           <table><tr><th>视角</th><th>发现</th></tr><tr><td>workshop 评审</td><td>均分 6.33，通过</td></tr><tr><td>外部复评（针对 AI Scientist）</td><td>幻觉数值 / 新颖性被高估</td></tr><tr><td>含义</td><td>评审看的是"呈现"，复评看的是"证据"</td></tr></table>
@@ -160,17 +160,17 @@
   <div class="card" data-card="33-5">
     <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">复现失败要付出什么代价？</div><div class="card-q-hint">提示：把"重跑一遍"的开销算进去——一次要多少成本，失败要重来几次？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>复现不是免费的：每次重跑都要再花一份算力与 <b>tokens</b>。AI Scientist-v2 报告其单篇论文成本约 <strong>$15</strong>（另有报道给出约 <strong>$25</strong> 的均值口径，两者并存，需人工核实），v1 报告为 <strong>不足 $15/篇</strong>（v1 原文口径为 "less than $15 per paper"）、人类参与约 <strong>3.5 小时</strong>。一旦结论被质疑，这些成本要按"重复次数"成倍付出——这就是复现的账单。</div>
+      <div class="card-bg"><div class="bg-label">知识背景</div>复现不是免费的：每次重跑都要再花一份算力与 <b>tokens</b>。AI Scientist-v2 官方仓库 README 给出单次运行成本约 <strong>$20–25</strong>（实验阶段 $15–20 + 写作约 $5），v1 报告为 <strong>不足 $15/篇</strong>（v1 原文口径为 "less than $15 per paper"）；独立复评 Beel 等实测 v1 为 $6–15/篇、人类参与约 <strong>3.5 小时</strong>。一旦结论被质疑，这些成本要按"重复次数"成倍付出——这就是复现的账单。</div>
       <div class="content-section"><p>上一张卡片看到真实投稿数据。但就算论文能过评审，结论也可能复现不了——<strong>复现失败要付出什么代价？</strong></p><p><strong>因为</strong>复现不是"再看一眼"，而是"从零重跑一遍"：再花一份算力、再烧一份 <b>tokens</b>、再等一轮时间。若第一次没能把三要素钉死（承上一张卡片），就得多次重跑，成本按次数线性放大。<strong>就像</strong>退货重发——东西没发对，运费得自己再掏一次，掏几次取决于错了几次。<strong>所以</strong>要先把复现成本算成"单次 × 次数"。</p></div>
       <div class="calc-block">
         <div class="label">🧮 第五笔账：复现的账单</div>
         <div class="step"><div class="step-title">Step 1：单次成本是多少</div>
-          <table><tr><th>项</th><th>数值</th></tr><tr><td>AI Scientist-v2 单篇</td><td>约 $15（另有 $25 报道口径）</td></tr><tr><td>AI Scientist-v1 单篇</td><td>不足 $15（v1 原文口径）</td></tr><tr><td>人类参与</td><td>约 3.5 小时</td></tr></table>
+          <table><tr><th>项</th><th>数值</th></tr><tr><td>AI Scientist-v2 单篇</td><td>约 $20–25（README：实验 $15–20 + 写作约 $5）</td></tr><tr><td>AI Scientist-v1 单篇</td><td>不足 $15（v1 原文口径）</td></tr><tr><td>人类参与（Beel 等实测 v1）</td><td>约 3.5 小时</td></tr></table>
           <div class="step-desc" style="margin-top:4px;">算术无关的一条提醒：单次成本不高（十几美元级），但它会<strong>按复现次数成倍放大</strong>——低价乘上多次才是账单。</div>
         </div>
         <div class="step"><div class="step-title">Step 2：复现成本 = 单次 × 次数</div>
           <table><tr><th>重复次数 N（单次示意 C = $15）</th><th>总成本 = C × N</th></tr><tr><td>1</td><td>15 × 1 = <strong>$15</strong></td></tr><tr><td>3</td><td>15 × 3 = <strong>$45</strong></td></tr><tr><td>5</td><td>15 × 5 = <strong>$75</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：15 × 5 = 75。C 取 $15 为<strong>示意</strong>（来源为 v2 报告的约 $15/篇口径），真实值随模型与任务浮动。<strong>次数翻倍，账单翻倍。</strong></div>
+          <div class="step-desc" style="margin-top:4px;">算术：15 × 5 = 75。C 取 $15 为<strong>示意</strong>（来源为 v1 论文的约 $15/篇口径；v2 README 口径约 $20–25），真实值随模型与任务浮动。<strong>次数翻倍，账单翻倍。</strong></div>
         </div>
         <div class="step"><div class="step-title">Step 3：失败率让次数失控</div>
           <table><tr><th>单次复现成功率</th><th>连续 3 次都成功 ≈ p³</th></tr><tr><td>0.80</td><td>0.80³ = <strong>0.512</strong></td></tr><tr><td>0.90</td><td>0.90³ = <strong>0.729</strong></td></tr></table>

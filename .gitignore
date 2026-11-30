@@ -14,3 +14,7 @@ docs/
 # 多页站点构建产物
 site/
 __pycache__/
+
+# 工具生成的临时目录（兼容符号链接、演示草稿）
+.chengxiaobang/
+draft_*_folder/

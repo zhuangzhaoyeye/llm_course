@@ -72,13 +72,18 @@ export function sanitizeBody(raw, limits = DEFAULTS) {
   const body = {
     model: limits.MODEL,
     max_tokens: limits.MAX_TOKENS,
-    thinking: { type: 'disabled' },
+    // 2026-11-18 起开启思考模式：非思考模式下算术/推导错误明显偏多。
+    // 代价是延迟与输出 token 都涨，所以 max_tokens 必须留够（20480），超时也要放宽。
+    thinking: { type: 'enabled' },
     system,
     messages,
   };
   if (limits.WEB_SEARCH) {
     body.tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: limits.WEB_SEARCH_MAX_USES }];
   }
+  // 流式由前端显式开启（只接受布尔 true，其他值一律当非流式）。思考模式下首字延迟更明显，
+  // 不流式的话学员只能盯着「正在思考…」，而实际首 token 通常 1 秒内就到。
+  if (raw.stream === true) body.stream = true;
   return { ok: true, body };
 }
 

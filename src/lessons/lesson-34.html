@@ -3,7 +3,7 @@
 
   <div class="lesson-intro">
     <h2>第 34 课：报告、成本与责任</h2>
-    <p class="subtitle">上一课我们让结论通过了验证与评审。这一课回答最后三个问题：<strong>自动写出的报告到底成色如何？这条流水线要花多少钱？出了事谁来负责？</strong>我们不看宣传，只看一份真实产出——45 页、105 篇文献、6 天交付、99% 由 Agent 执笔的综述；把它拆成 token 账、人机分工与责任链，最后给出一条从"可测、可回滚"环节切入的落地路线。这也是全课程「第一性原理大模型课程」的收口。</p>
+    <p class="subtitle">上一课我们让结论通过了验证与评审。这一课回答最后三个问题：<strong>自动写出的报告到底成色如何？这条流水线要花多少钱？出了事谁来负责？</strong>我们不看宣传，只看一份真实产出——45 页、105 篇文献、6 天交付、99% 由 Agent 执笔的综述；把它拆成 token 账、人机分工与责任链，最后给出一条从"可测、可回滚"环节切入的落地路线。这也是第五部分「自主研究」的收口。</p>
 
     <div class="lesson-goal">
       <div class="goal-label">🎯 学完这 6 步你将能够：</div>
@@ -75,11 +75,11 @@
           <div class="step-desc" style="margin-top:4px;">算术：1 + 6 + 1 = <strong>8</strong> 个判断点。6 天的"人盯"，本质上就是在这 8 个点上做决策，而不是 6 × 24 小时都在改稿。</div>
         </div>
         <div class="step"><div class="step-title">Step 3：人与机器同口径的介入占比</div>
-          <table><tr><th>介入（人判断 / Agent 执行各计一次）</th><th>次数</th><th>占比</th></tr><tr><td>人做出判断</td><td>8</td><td>8 ÷ 116 = <strong>6.9%</strong></td></tr><tr><td>Agent 执行</td><td>108</td><td>108 ÷ 116 = <strong>93.1%</strong></td></tr><tr><td>合计（同为"次介入"）</td><td>116</td><td>100%</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术（口径统一为"次介入"）：把人的 8 个判断点与 Agent 的 108 轮执行都按"一次介入"计，8 + 108 = 116 次；8 ÷ 116 ≈ 6.9%、108 ÷ 116 ≈ 93.1%。<strong>量纲统一后，人只占不到 7% 的介入次数，却决定了全部结论的方向与责任。</strong></div>
+          <table><tr><th>介入（人为口径：判断点与轮次各计一次，非同一单位）</th><th>次数</th><th>占比</th></tr><tr><td>人做出判断</td><td>8</td><td>8 ÷ 116 = <strong>6.9%</strong>（仅作示意）</td></tr><tr><td>Agent 执行</td><td>108</td><td>108 ÷ 116 = <strong>93.1%</strong></td></tr><tr><td>合计（同为"次介入"）</td><td>116</td><td>100%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">两个口径分开报：人做了 <strong>8 个判断点</strong>，Agent 跑了 <strong>108 轮</strong>——两者不是同一单位，不能直接相加。若强行按"次介入"折算（<strong>人为定义，非测量</strong>）：8 + 108 = 116，8 ÷ 116 ≈ 6.9%。<strong>有意义的结论是：人的介入次数少、但每个判断点决定方向与责任。</strong></div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有分工 → 人只花在 8 个判断点（约 6.9%），产出快且责任清晰；没有分工、让人逐字改 → 人退化成第二台生成器，又慢又贵，还丢掉了"人对结论负责"的锚点。</p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有分工 → 人只花在 8 个判断点（按人为折算约 6.9%），产出快且责任清晰；没有分工、让人逐字改 → 人退化成第二台生成器，又慢又贵，还丢掉了"人对结论负责"的锚点。</p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','34-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','34-2')">🤔 你可能还想问</button></div>
       <div id="tab-ai-34-2" class="llm-section"><button class="llm-btn" onclick="startChat('34-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="34-2"><div class="chat-toolbar"><button onclick="copyChat('34-2')">📋 复制对话</button><button onclick="clearChat('34-2')">🗑 清空</button><button onclick="stopLLM('34-2')" id="stop-btn-34-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('34-2')" id="regenerate-btn-34-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="34-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对人机分工有疑问？比如「哪些必须人来判」「怎么防止人越界改稿」？<br><br>说清你的流程，我帮你把判断点划出来。</div></div><div class="chat-input-row"><textarea data-input="34-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('34-2')}" rows="1" placeholder="例如：哪些判断点不能被自动化？"></textarea><button onclick="sendLLM('34-2')">发送</button></div></div></div>
       <div id="tab-qna-34-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('34-2')">🔄 换一批</button></div><div class="qna-list" data-qna="34-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
@@ -99,8 +99,8 @@
           <div class="step-desc" style="margin-top:4px;">算术：648000 ÷ 108 = 6000 token/轮。因为这 108 轮里每一步都要重发 <b>context</b>，单轮消耗 × 轮数才是总账。</div>
         </div>
         <div class="step"><div class="step-title">Step 2：放进第 26 课的多智能体口径</div>
-          <table><tr><th>口径（第 26 课）</th><th>倍数（相对普通对话）</th><th>本例单轮折算</th></tr><tr><td>普通对话</td><td>1×</td><td>6000 ÷ 15 = 400</td></tr><tr><td>单 Agent</td><td>约 4×</td><td>6000 ÷ 4 = 1500</td></tr><tr><td>多智能体</td><td>约 15×</td><td>6000（锚点）</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术（口径引用第 26 课）：若把 6000 token/轮当作多智能体口径，则等效普通对话约 6000 ÷ 15 = <strong>400 token/轮</strong>、等效单 Agent 约 6000 ÷ 4 = 1500。倍数来自 Anthropic，折算为示意。</div>
+          <table><tr><th>口径（第 26 课）</th><th>倍数（相对普通对话）</th><th>本例单轮折算</th></tr><tr><td>普通对话</td><td>1×</td><td>6000 ÷ 15 = 400</td></tr><tr><td>单 Agent</td><td>约 4×</td><td>6000 ÷ 15 × 4 = 1600</td></tr><tr><td>多智能体</td><td>约 15×</td><td>6000（锚点）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术（口径引用第 26 课）：若把 6000 token/轮当作多智能体口径，则等效普通对话约 6000 ÷ 15 = <strong>400 token/轮</strong>、等效单 Agent 约 6000 ÷ 15 × 4 = 1600。<strong>注意：6000 来自单 CodeAgent 的综述流水线，15× 是 Anthropic 多智能体系统的倍数——两者不同源，折算只作量级示意，不能当实测。</strong></div>
         </div>
         <div class="step"><div class="step-title">Step 3：换算成钱（示意，需人工核实）</div>
           <table><tr><th>单价假设（示意）</th><th>64.8 万 tokens 的费用</th></tr><tr><td>$3 / 百万 token</td><td>0.648 × 3 = <strong>$1.94</strong></td></tr><tr><td>$15 / 百万 token</td><td>0.648 × 15 = <strong>$9.72</strong></td></tr><tr><td>口径说明</td><td>单价为示意，需人工核实；不同模型差数倍</td></tr></table>
@@ -205,7 +205,7 @@
           <div class="step-desc" style="margin-top:4px;">算术（口径引用第 33 课）：五维里先卡 <strong>validity 与 reliability</strong>，即 2 ÷ 5 = 40% 的维度先过线，其余三维随规模再补。<strong>先证明"它做的对且稳"，再谈"它做的新"。</strong></div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>全课程收口：从 Transformer 到自主研究，主线始终是同一件事——<strong>把"看起来行"变成"可验证地行"</strong>。落地的第一站就是选一个可测、可回滚的环节，用第 33 课的 validity 与 reliability 当验收线，先评测后生成——这也是「第一性原理大模型课程」34 课给你的最后一条可执行建议。</p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>第五部分收口：从 Transformer 到自主研究，主线始终是同一件事——<strong>把"看起来行"变成"可验证地行"</strong>。落地的第一站就是选一个可测、可回滚的环节，用第 33 课的 validity 与 reliability 当验收线，先评测后生成——这也是第五部分给你的最后一条可执行建议。</p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','34-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','34-6')">🤔 你可能还想问</button></div>
       <div id="tab-ai-34-6" class="llm-section"><button class="llm-btn" onclick="startChat('34-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="34-6"><div class="chat-toolbar"><button onclick="copyChat('34-6')">📋 复制对话</button><button onclick="clearChat('34-6')">🗑 清空</button><button onclick="stopLLM('34-6')" id="stop-btn-34-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('34-6')" id="regenerate-btn-34-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="34-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对落地路线有疑问？比如「怎么给环节打分」「验收线怎么定」？<br><br>说清你的业务环节，我帮你排序。</div></div><div class="chat-input-row"><textarea data-input="34-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('34-6')}" rows="1" placeholder="例如：我该先自动化哪一步？"></textarea><button onclick="sendLLM('34-6')">发送</button></div></div></div>
       <div id="tab-qna-34-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('34-6')">🔄 换一批</button></div><div class="qna-list" data-qna="34-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
