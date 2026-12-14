@@ -1,0 +1,229 @@
+<div class="main-container">
+
+
+  <div class="lesson-intro">
+    <h2>第 51 课：VLM 怎么组装</h2>
+    <p class="subtitle">上一课把图切成了 token，可这些 token 还不会「说话」。这一课把会看图的模型拆成<strong>三个零件</strong>——视觉编码器、投影层、语言模型——再加<strong>两段训练</strong>：先对齐、再听指令。最后算清视觉 token 挤掉多少文字预算，以及为什么要压缩。</p>
+
+    <div class="lesson-goal">
+      <div class="goal-label">🎯 学完这 6 步你将能够：</div>
+      <div class="goal-text">① 画出 VLM 的三段式结构，并说清每一段的作用<br>② 算出投影层的参数量与视觉 token 占上下文的比例<br>③ 判断什么任务该用 VLM、什么任务该用专用模型或工具</div>
+    </div>
+
+    <div class="roadmap">
+      <div class="roadmap-title">🗺 本节推理链（6 步：为什么三段 → 投影层多大 → 怎么训 → 挤掉多少文字 → 怎么压缩 → 什么时候会错）</div>
+      <div class="roadmap-flow">
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">要让语言模型看图，就必须有 <b class="rn-key">vision encoder</b> 把图变成向量、再由 LLM 生成文字，两段之间必须接上。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">可是编码器输出 1024 维、LLM 词嵌入 4096 维，所以需要 <b class="rn-key">projection</b> 把维度对齐（1024×4096≈4.19M 参数）。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">投影层不会自动懂图，因此要两段训练：先用 595K 图文对只训投影、再拿 158K 指令数据训投影 + <b class="rn-key">tokens</b> 所在的 LLM。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">对齐之后，视觉 token 开始挤预算：576 token 占 8K 窗口的 7.0%，所以 4 张图占到 28.1%。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">于是要压缩：Q-Former 用 32 个 query 把整图压成 32 个 <b class="rn-key">tokens</b>，Qwen2-VL 用 2×2 合并把 token 数除以 4。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">但压缩有代价，所以小字、计数、空间关系会变弱：精确 OCR 与计量交给专用工具，<b class="rn-key">token</b> 只负责语义理解。</span></div>
+      </div>
+    </div>
+
+    <div class="meta-tags"><span class="meta-tag">VLM</span><span class="meta-tag">投影层</span><span class="meta-tag">视觉指令微调</span><span class="meta-tag">Q-Former</span><span class="meta-tag">视觉 token 压缩</span><span class="meta-tag">两阶段训练</span></div>
+  </div>
+
+  <!-- ============ CARD 1 ============ -->
+  <div class="card" data-card="51-1">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">视觉编码器、投影层、语言模型——为什么一个会看图的模型非要这三段？能不能只留编码器和语言模型，把中间那段扔掉？</div><div class="card-q-hint">提示：分别问三个问题——谁能把像素变成向量？谁能生成句子？两边的向量维度一样吗？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>LLaVA</strong>（Liu 等，2023，arXiv:2304.08485）给出了被广泛复现的三段式：<strong>CLIP ViT-L/14-336 视觉编码器</strong>把图变成 1024 维向量，<strong>单层线性投影</strong>把它翻成语言模型能读的维度，最后交给 <strong>Vicuna / LLM</strong> 生成回答。1.5 版（arXiv:2310.03744）把投影换成<strong>两层 MLP</strong>，结构不变、参数量变大。</div>
+      <div class="content-section"><p>上一课算清了图怎么变成 token，这一张先看整体：这些 token 之后要经过哪三段。</p><p><strong>因为</strong>三段各管一件事：视觉编码器（vision encoder）把像素变成向量，但它不会说话；语言模型会说话，但它看不见图；两边维度还对不上。<strong>就像</strong>一场跨国会议：一方只会看图写摘要，另一方只会用另一种语言发言，中间必须有一个翻译把摘要翻过去。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第一笔账：三段各管什么</div>
+        <div class="step"><div class="step-title">Step 1：三段职责</div>
+          <table><tr><th>零件</th><th>输入</th><th>输出</th><th>会不会说话</th></tr><tr><td>视觉编码器</td><td>336×336 图</td><td>576 个 1024 维向量</td><td>不会</td></tr><tr><td>投影层</td><td>1024 维</td><td>4096 维</td><td>不会</td></tr><tr><td>语言模型</td><td>4096 维 token 序列</td><td>文字</td><td><strong>会</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">三段缺一段都不行：没有编码器图进不来，没有投影层维度对不上，没有 LLM 没人生成句子。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：视觉 token 有多少</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>336px 图的网格</td><td>336 ÷ 14</td><td>24 × 24</td></tr><tr><td>视觉 token</td><td>24 × 24</td><td><strong>576</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：336÷14 = 24，24×24 = 576。这 576 个 token 就是编码器交给后面的全部内容。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：投影层多大</div>
+          <table><tr><th>项</th><th>数值</th></tr><tr><td>编码器输出维度（ViT-L）</td><td>1024</td></tr><tr><td>7B LLM 词嵌入维度</td><td>4096</td></tr><tr><td>单层投影参数（1.0）</td><td>1024 × 4096 = <strong>4,194,304</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：1024×4096 = 4,194,304 ≈ 4.19M。1.0 单层占 7B 的 0.06%；1.5 两层约 20.98M（下一张算），仍不到 0.3%。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：三段各自参数量</div>
+          <table><tr><th>段</th><th>参数量级</th><th>占比</th></tr><tr><td>ViT-L/14 编码器</td><td>约 0.3B</td><td>4%</td></tr><tr><td>投影层（1.0 单层）</td><td>4.19M</td><td>0.06%</td></tr><tr><td>7B 语言模型</td><td>7B</td><td>96%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.3B ÷ 7.3B ≈ 4%，4.19M ÷ 7.3B ≈ 0.06%。模型的主体仍是语言模型。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有编码器 → 图变成向量；有投影层 → 维度对齐；有 LLM → 能生成句子。在本课这套三段式里，缺任何一段都接不出可用的 VLM。这也解释了成本结构：真正贵的是 7B 语言模型，视觉侧只是「外挂的眼睛 + 翻译」。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','51-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','51-1')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-51-1" class="llm-section"><button class="llm-btn" onclick="startChat('51-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="51-1"><div class="chat-toolbar"><button onclick="copyChat('51-1')">📋 复制对话</button><button onclick="clearChat('51-1')">🗑 清空</button><button onclick="stopLLM('51-1')" id="stop-btn-51-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('51-1')" id="regenerate-btn-51-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="51-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「VLM 的三段结构」有疑问？比如「为什么不能只有编码器和 LLM」「576 个视觉 token 是怎么来的」？<br><br>告诉我你想拆哪一段，我用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="51-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('51-1')}" rows="1" placeholder="例如：三段里哪一段最贵？"></textarea><button onclick="sendLLM('51-1')">发送</button></div></div></div>
+      <div id="tab-qna-51-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('51-1')">🔄 换一批</button></div><div class="qna-list" data-qna="51-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 2 ============ -->
+  <div class="card" data-card="51-2">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">编码器把图变成了 1024 维向量，语言模型要的是 4096 维——中间这个投影层为什么不能省？省掉直接接上去，会发生什么？</div><div class="card-q-hint">提示：比一比两边的维度；再想如果维度不同，向量还能不能直接相加或送进线性层。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>视觉编码器（ViT-L）输出 1024 维，7B 级语言模型的词嵌入是 4096 维。这两组数字不是随便定的：它们各自由编码器和 LLM 的隐藏层宽度决定。<strong>投影层</strong>（projector）就是一个 1024→4096 的线性映射（LLaVA 1.5 用两层 MLP），把视觉向量翻进语言模型的空间。</div>
+      <div class="content-section"><p>上一张把三段摆出来了，这一张盯住中间那段：为什么它不能省？</p><p><strong>因为</strong>维度不同，向量不能直接相加，也不能送进只接受 4096 维输入的层。硬接的结果不是「效果差一点」，而是矩阵乘法根本对不齐。<strong>就像</strong>两种不同规格的插头，不转接就插不进插座——投影层就是这个转接头。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第二笔账：投影层到底在算什么</div>
+        <div class="step"><div class="step-title">Step 1：两边的维度</div>
+          <table><tr><th>端</th><th>维度</th></tr><tr><td>ViT-L 输出</td><td>1024</td></tr><tr><td>7B LLM 词嵌入</td><td>4096</td></tr><tr><td>差</td><td>4096 − 1024 = <strong>3,072</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：4096−1024 = 3,072。差的不只是宽度，还是两套不同的表示空间。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：单层投影的参数</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>权重矩阵</td><td>1024 × 4096</td><td>4,194,304</td></tr><tr><td>偏置</td><td>4096</td><td>4,096</td></tr><tr><td>合计</td><td>4,194,304 + 4,096</td><td><strong>4,198,400</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：1024×4096 = 4,194,304；加上偏置约 4.20M。这就是「翻译官」的全部成本。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：两层 MLP 加多少</div>
+          <table><tr><th>层</th><th>算式</th><th>参数</th></tr><tr><td>第一层 1024→4096</td><td>1024 × 4096 + 4096</td><td>4,198,400</td></tr><tr><td>第二层 4096→4096</td><td>4096 × 4096 + 4096</td><td><strong>16,781,312</strong></td></tr><tr><td>合计</td><td>两层相加</td><td>20,979,712 ≈ <strong>20.98M</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：4096² = 16,777,216，加偏置 4,096 得 16,781,312；两层合计 20,979,712 ≈ 20.98M。约为单层的 5 倍（多 4 倍），换来非线性表达能力。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：不投影会怎样</div>
+          <table><tr><th>做法</th><th>结果</th></tr><tr><td>1024 维直接进 4096 维层</td><td>矩阵乘法维度不匹配，无法计算</td></tr><tr><td>补零到 4096 维</td><td>能算，但 3,072 个维度是死的</td></tr><tr><td>加投影层</td><td>1024→4096 可学习映射</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">边界：直接接会维度不匹配、前向无法计算；补零虽能跑，但 3,072÷4,096 = 75% 的维度是死的。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有投影层 → 1024 维视觉向量翻成 4096 维，能和词向量放进同一个序列；没有 → 直接接会维度不匹配，补零能跑但浪费 75% 的维度。投影层只是「翻译」，它不会自动懂图——下一张的两段训练才是让它学会「翻什么」。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','51-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','51-2')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-51-2" class="llm-section"><button class="llm-btn" onclick="startChat('51-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="51-2"><div class="chat-toolbar"><button onclick="copyChat('51-2')">📋 复制对话</button><button onclick="clearChat('51-2')">🗑 清空</button><button onclick="stopLLM('51-2')" id="stop-btn-51-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('51-2')" id="regenerate-btn-51-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="51-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「投影层」有疑问？比如「为什么是 1024→4096」「两层 MLP 比一层强在哪」？<br><br>告诉我你想调的模型，我帮你算投影层参数与视觉 token 预算。</div></div><div class="chat-input-row"><textarea data-input="51-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('51-2')}" rows="1" placeholder="例如：投影层能不能用一层线性？"></textarea><button onclick="sendLLM('51-2')">发送</button></div></div></div>
+      <div id="tab-qna-51-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('51-2')">🔄 换一批</button></div><div class="qna-list" data-qna="51-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 3 ============ -->
+  <div class="card" data-card="51-3">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">投影层接上以后，训练为什么要分两步？为什么不直接拿指令数据一步训完，非要先用图文对做一次「对齐」？</div><div class="card-q-hint">提示：先想投影层一开始是完全随机的；再想如果直接训指令，视觉 token 对 LLM 来说是不是噪声。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>LLaVA 的两段训练：<strong>① 特征对齐</strong>用 595K 图文对（1.5 版为 558K 子集），只训投影层，编码器与 LLM 冻结；<strong>② 指令微调</strong>用 158K 指令数据（1.5 版扩到 665K），训投影层 + LLM 全部参数。LLaVA-1.5 的 <strong>13B 检查点</strong>全流程约 <strong>8×A100 一天</strong>（arXiv:2310.03744 摘要）。</div>
+      <div class="content-section"><p>上一张说投影层是「翻译官」，但一个刚初始化的翻译官不会任何语言——这一张看怎么把它训出来。</p><p><strong>因为</strong>投影层一开始是随机权重，视觉 token 送进 LLM 只是噪声。先用大量图文对做特征对齐，让「图说什么」和「词向量」对上；再拿指令数据教它按人的问法回答。<strong>就像</strong>先学单词表，再学怎么回答问题——顺序反了，问题里的每个词都不认识。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第三笔账：两段训练各花多少</div>
+        <div class="step"><div class="step-title">Step 1：两段各训谁</div>
+          <table><tr><th>阶段</th><th>数据（1.0 / 1.5）</th><th>训练参数</th><th>目标</th></tr><tr><td>① 特征对齐</td><td>595K / 558K</td><td>只训投影层（1.0 4.19M；1.5 20.98M）</td><td>视觉向量对上词空间</td></tr><tr><td>② 指令微调</td><td>158K / 665K</td><td>投影层 + LLM 全部参数（7B 或 13B）</td><td>学会按指令回答</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：7B÷4.19M≈1,670 倍；13B÷20.98M≈620 倍。版本不同，倍数不同。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：1.5 版的数据量</div>
+          <table><tr><th>项</th><th>初版</th><th>1.5 版</th></tr><tr><td>对齐图文对</td><td>595K</td><td>558K</td></tr><tr><td>指令数据</td><td>158K</td><td>665K</td></tr><tr><td>总数据</td><td>753K</td><td>1.22M</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：595K+158K = 753K；558K+665K ≈ 1.22M。1.5 版主要加的是学术 VQA 指令数据。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：一步训完会怎样</div>
+          <table><tr><th>做法</th><th>结果</th></tr><tr><td>直接指令微调</td><td>视觉 token 未对齐，等于噪声，收敛更慢</td></tr><tr><td>先对齐再指令</td><td>投影层先学会「图说什么」，再学「怎么答」</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">边界：省掉第一段不是不能跑，而是把「学翻译」和「学答题」混在一起，样本效率更低。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：算力账</div>
+          <table><tr><th>项</th><th>数值（13B 配置）</th></tr><tr><td>硬件</td><td>8 × A100</td></tr><tr><td>全流程</td><td>约 1 天</td></tr><tr><td>可训练参数（第二段）</td><td>约 13B</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">依据：LLaVA-1.5 摘要写明 13B 检查点在单台 8×A100 节点上约 1 天完成全量训练；7B 配置的参数量与显存更小。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有对齐 → 视觉 token 从噪声变成有语义的输入；有指令微调 → 模型学会按人的问法回答。顺序不能反：先教「图说什么」，再教「怎么答」。这也解释了为什么 VLM 的训练成本比从头预训练低得多——视觉编码器冻结，只训中间的投影层与最后一段 LLM（全部参数）。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','51-3')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','51-3')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-51-3" class="llm-section"><button class="llm-btn" onclick="startChat('51-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="51-3"><div class="chat-toolbar"><button onclick="copyChat('51-3')">📋 复制对话</button><button onclick="clearChat('51-3')">🗑 清空</button><button onclick="stopLLM('51-3')" id="stop-btn-51-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('51-3')" id="regenerate-btn-51-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="51-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「两段训练」有疑问？比如「对齐阶段为什么冻结 LLM」「1.5 版多了哪些数据」？<br><br>告诉我你想复现的规模，我帮你算两段各要多少步。</div></div><div class="chat-input-row"><textarea data-input="51-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('51-3')}" rows="1" placeholder="例如：能不能跳过特征对齐？"></textarea><button onclick="sendLLM('51-3')">发送</button></div></div></div>
+      <div id="tab-qna-51-3" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('51-3')">🔄 换一批</button></div><div class="qna-list" data-qna="51-3"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 4 ============ -->
+  <div class="card" data-card="51-4">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">一张 336px 的图占 576 个视觉 token，如果窗口只有 8K，它挤掉了多少文字？一次传 4 张图又会怎样？</div><div class="card-q-hint">提示：先算 576÷8,192 的百分比，再把 4 张图加起来除以 8,192。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>视觉 token 和文本 token 共用<strong>同一个上下文窗口</strong>。LLaVA-1.5 的 336px 输入产生 24×24 = 576 个视觉 token。本课统一假设 <strong>8K 窗口</strong>（8,192 token）做对比；LLaVA-1.5 自带的 Vicuna 实际是 <strong>4K</strong>，按 4K 算单图 14.1%、4 图 56.3%。</div>
+      <div class="content-section"><p>上一张把模型训出来了，这一张算它的日常开销：每张图占多少位置。</p><p><strong>因为</strong>窗口是固定的，视觉 token 每多一个，能放的历史对话、工具返回、输出就少一个。<strong>就像</strong>出差只给一个行李箱：多带一台相机，就少带两件衣服。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第四笔账：一张图吃掉多少窗口</div>
+        <div class="step"><div class="step-title">Step 1：单张图的占比</div>
+          <table><tr><th>窗口</th><th>算式</th><th>占比</th></tr><tr><td>4K（LLaVA-1.5 实际）</td><td>576 ÷ 4,096</td><td>14.1%</td></tr><tr><td>8K（本课假设）</td><td>576 ÷ 8,192</td><td><strong>7.03%</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：576÷8,192 = 0.0703；576÷4,096 = 0.1406。口径不同，占比差一倍。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：四张图</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>视觉 token 合计</td><td>576 × 4</td><td>2,304</td></tr><tr><td>占 8K 窗口</td><td>2,304 ÷ 8,192</td><td><strong>28.1%</strong></td></tr><tr><td>占 4K 窗口</td><td>2,304 ÷ 4,096</td><td>56.3%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：2,304÷8,192 = 0.28125；2,304÷4,096 = 0.5625。8K 下近三成，4K 下超过一半。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：换算成文字</div>
+          <table><tr><th>项</th><th>数值</th></tr><tr><td>1000 汉字</td><td>约 1,500 token</td></tr><tr><td>576 token 相当于</td><td>576 ÷ 1,500 ≈ 0.38 篇</td></tr><tr><td>按 1 字≈1.5 token</td><td>576 ÷ 1.5 ≈ 384 汉字</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术（示意）：576÷1,500 ≈ 0.38 篇千字文；按 1 汉字≈1.5 token 折算约 384 字。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：窗口翻到 32K</div>
+          <table><tr><th>窗口</th><th>单图占比</th><th>4 图占比</th></tr><tr><td>8K = 8,192</td><td>7.03%</td><td>28.1%</td></tr><tr><td>32K = 32,768</td><td>1.76%</td><td>7.03%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：576÷32,768 = 1.76%。窗口翻 4 倍，占比降到四分之一——但成本也随窗口涨。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有视觉 token 预算意识 → 传图前先算它占多少，4 张图就占 28%；没有 → 以为图是「免费输入」，结果窗口被图吃光、历史被截断。窗口加大能缓解占比，但不能消除绝对成本——所以下一张要讲压缩。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','51-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','51-4')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-51-4" class="llm-section"><button class="llm-btn" onclick="startChat('51-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="51-4"><div class="chat-toolbar"><button onclick="copyChat('51-4')">📋 复制对话</button><button onclick="clearChat('51-4')">🗑 清空</button><button onclick="stopLLM('51-4')" id="stop-btn-51-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('51-4')" id="regenerate-btn-51-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="51-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「视觉 token 挤预算」有疑问？比如「我一次传 10 张图会怎样」「多大的窗口才够」？<br><br>把图片张数和窗口大小发我，我帮你算占比。</div></div><div class="chat-input-row"><textarea data-input="51-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('51-4')}" rows="1" placeholder="例如：4 张图在 8K 窗口里占多少？"></textarea><button onclick="sendLLM('51-4')">发送</button></div></div></div>
+      <div id="tab-qna-51-4" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('51-4')">🔄 换一批</button></div><div class="qna-list" data-qna="51-4"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 5 ============ -->
+  <div class="card" data-card="51-5">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">图多、视频长的时候，576 个视觉 token 一张图明显太多——工程上怎么把它压下去？压缩会丢掉什么？</div><div class="card-q-hint">提示：想两件事——能不能只留固定数量的 query 去「问」整张图；相邻的 patch 能不能合并成一个。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>两条主流压缩路线：<strong>Q-Former</strong>（BLIP-2，Li 等，2023，arXiv:2301.12597）用 <strong>32 个可学习 query</strong> 去「问」整张图，输出固定 32 个向量；<strong>相邻合并</strong>（Qwen2-VL，arXiv:2409.12191）把 2×2 个相邻视觉 token 压成 1 个，token 数除以 4。两者都在回答同一个问题：能不能用更少的 token 保留足够的信息？</div>
+      <div class="content-section"><p>上一张算出 4 张图占 28% 窗口，这一张看怎么把每张图的 token 压小。</p><p><strong>因为</strong>不是每个 patch 都同等重要，相邻 patch 也常常说同一件事。Q-Former 用固定数量的 query 去抽取整图信息；Qwen2-VL 直接把相邻 2×2 合并。<strong>就像</strong>读长报告先写一页摘要——摘要更短，但细节会丢，丢多少取决于摘要怎么写。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第五笔账：两种压缩各压到多少</div>
+        <div class="step"><div class="step-title">Step 1：Q-Former 压到 32</div>
+          <table><tr><th>项</th><th>数值（BLIP-2 配置）</th></tr><tr><td>原始视觉 token</td><td>257（ViT-g/14，224px）</td></tr><tr><td>Q-Former 输出</td><td><strong>32</strong></td></tr><tr><td>压缩比</td><td>257 ÷ 32 ≈ <strong>8 倍</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：257÷32 ≈ 8.03。32 个 query 每个 768 维，合计 32×768 = 24,576 个数。注意 Q-Former 的基数是 257，不是 LLaVA 的 576。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：2×2 合并压到 144</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>原始 token</td><td>24 × 24</td><td>576</td></tr><tr><td>2×2 合并</td><td>576 ÷ 4</td><td><strong>144</strong></td></tr><tr><td>压缩比</td><td>576 ÷ 144</td><td>4 倍</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：576÷4 = 144。合并是局部的，保留空间邻接关系。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：两种方案对比</div>
+          <table><tr><th>方案</th><th>输出 token</th><th>相对本模型</th><th>保留什么</th></tr><tr><td>Q-Former（BLIP-2）</td><td>32</td><td>257→32，8×</td><td>全局语义，细节少</td></tr><tr><td>2×2 合并（Qwen2-VL）</td><td>144</td><td>576→144，4×</td><td>局部结构，细节较多</td></tr><tr><td>不压缩（LLaVA）</td><td>576</td><td>1×</td><td>全部 patch</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">压缩越狠，token 越少，但可保留的细节也越少——这是压缩比与信息量的直接交换。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：压缩后的窗口占比</div>
+          <table><tr><th>方案</th><th>4 张图 token</th><th>占 8K</th></tr><tr><td>不压缩（576/图）</td><td>2,304</td><td>28.1%</td></tr><tr><td>2×2 合并（144/图）</td><td>576</td><td><strong>7.03%</strong></td></tr><tr><td>Q-Former（32/图）</td><td>128</td><td>1.56%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：144×4 = 576；32×4 = 128；128÷8,192 = 1.56%。压缩 18 倍后，4 张图只占 1.56%。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有压缩 → 同样窗口能放更多图、更长视频；没有 → 图一多就爆窗口。但压缩不是免费的：Q-Former 的 32 个 token 可能丢掉小字和局部结构，2×2 合并也会糊掉细线。选择压缩比，本质是在「放得下」和「看得清」之间选一个点。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','51-5')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','51-5')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-51-5" class="llm-section"><button class="llm-btn" onclick="startChat('51-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="51-5"><div class="chat-toolbar"><button onclick="copyChat('51-5')">📋 复制对话</button><button onclick="clearChat('51-5')">🗑 清空</button><button onclick="stopLLM('51-5')" id="stop-btn-51-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('51-5')" id="regenerate-btn-51-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="51-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「视觉 token 压缩」有疑问？比如「Q-Former 的 32 个 token 怎么来」「2×2 合并会丢什么」？<br><br>告诉我你的图片类型，我帮你选压缩比。</div></div><div class="chat-input-row"><textarea data-input="51-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('51-5')}" rows="1" placeholder="例如：Q-Former 压到 32 个够用吗？"></textarea><button onclick="sendLLM('51-5')">发送</button></div></div></div>
+      <div id="tab-qna-51-5" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('51-5')">🔄 换一批</button></div><div class="qna-list" data-qna="51-5"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 6 ============ -->
+  <div class="card" data-card="51-6">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">一个看起来什么都能聊的 VLM，什么时候会「看着图说错话」？哪些任务不该交给它，而该交给专用模型或工具？</div><div class="card-q-hint">提示：想它的输入经过了哪几步损失——缩放、切 patch、压缩、生成；哪类信息最先死。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>VLM 的弱项不是随机出现的，而是由前面几步决定的：分辨率不足会丢小字，切 patch 会丢块内细节，压缩会丢局部结构，生成阶段还可能「补全」不存在的细节。所以它擅长语义理解（这张图大概在讲什么），不擅长精确计量（几个、在哪、多少钱）。</div>
+      <div class="content-section"><p>上一张讲了压缩，这一张收口：压缩和分辨率共同决定了 VLM 的边界。</p><p><strong>因为</strong>信息在进入 LLM 之前已经经过缩放、切块、压缩三道损失，小字、细线、精确计数最先受影响。<strong>就像</strong>把一张合同先缩印再扫描，最后让你凭印象复述金额——语义还在，数字容易错。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第六笔账：哪些信息先死</div>
+        <div class="step"><div class="step-title">Step 1：分辨率损失</div>
+          <table><tr><th>输入</th><th>视觉 token</th><th>小字风险</th></tr><tr><td>224px（patch 14）</td><td>256</td><td>高</td></tr><tr><td>336px（patch 14）</td><td>576</td><td>中</td></tr><tr><td>4K 3840×2160（Qwen 28×28）</td><td><strong>10,764</strong></td><td>低，但单张超 8K 窗口</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：336÷14=24，24²=576；224÷14=16，16²=256。4K：⌈3840÷28⌉=138，⌈2160÷28⌉=78，138×78=10,764；10,764÷8,192≈1.31，单张就超过 8K。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：压缩损失</div>
+          <table><tr><th>方案</th><th>token</th><th>最先丢什么</th></tr><tr><td>不压缩</td><td>576</td><td>—</td></tr><tr><td>2×2 合并</td><td>144</td><td>细线、小字边缘</td></tr><tr><td>Q-Former</td><td>32</td><td>局部位置与计数</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：576÷4 = 144，576÷32 = 18。压得越狠，局部信息越难保留。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：任务该交给谁</div>
+          <table><tr><th>任务</th><th>主要风险</th><th>建议</th></tr><tr><td>这张图在讲什么</td><td>语义概括</td><td>VLM 合适</td></tr><tr><td>合同金额 / 发票数字</td><td>小字识别</td><td>OCR + 规则校验</td></tr><tr><td>数清有几个物体</td><td>计数弱项</td><td>检测模型 / 人工复核</td></tr><tr><td>空间方位判断</td><td>位置关系弱</td><td>专用视觉模型 / 标注</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：任务是否依赖「精确字符、精确数量、精确位置」——命中任一项，就不要只靠 VLM。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：怎么验证它有没有说错</div>
+          <table><tr><th>做法</th><th>作用</th></tr><tr><td>要求指出图中位置</td><td>暴露它是否真看见</td></tr><tr><td>给对照问题</td><td>检查一致性</td></tr><tr><td>关键数字二次校验</td><td>用 OCR / 规则复核</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：把「语义描述」和「精确字段」分开验证；不要让同一段生成文本同时承担两者。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>VLM 的强项是<strong>语义理解</strong>：这张图大概是什么、在讲什么、氛围如何。弱项是<strong>精确计量</strong>：小字、数字、数量、空间关系。工程判据很简单——需要逐字准确、逐个计数、逐点定位的任务，交给 OCR / 检测 / 规则；VLM 负责把结果解释成人能读的话。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','51-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','51-6')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-51-6" class="llm-section"><button class="llm-btn" onclick="startChat('51-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="51-6"><div class="chat-toolbar"><button onclick="copyChat('51-6')">📋 复制对话</button><button onclick="clearChat('51-6')">🗑 清空</button><button onclick="stopLLM('51-6')" id="stop-btn-51-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('51-6')" id="regenerate-btn-51-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="51-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「VLM 什么时候会错」有疑问？比如「为什么它数不准」「合同数字能不能直接让它读」？<br><br>把你的任务描述发我，我帮你判断该用 VLM 还是专用工具。</div></div><div class="chat-input-row"><textarea data-input="51-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('51-6')}" rows="1" placeholder="例如：发票金额能直接让 VLM 读吗？"></textarea><button onclick="sendLLM('51-6')">发送</button></div></div></div>
+      <div id="tab-qna-51-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('51-6')">🔄 换一批</button></div><div class="qna-list" data-qna="51-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <div class="footer-nav">
+    <p style="font-size:14px;">第 51 课完成 · 编码器、投影层、语言模型与两段训练</p>
+    <a href="#" onclick="switchLesson(50);return false;">← 上一课：图怎么变成 token</a>
+    <a href="#" onclick="switchLesson(52);return false;">下一课：长上下文为什么难 →</a>
+  </div></div>

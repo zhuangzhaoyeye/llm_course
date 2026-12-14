@@ -289,6 +289,42 @@
       "display": 48,
       "title": "四种设计哲学与选型",
       "file": "lesson-48.html"
+    },
+    {
+      "id": 49,
+      "display": 49,
+      "title": "多模态为什么难",
+      "file": "lesson-49.html"
+    },
+    {
+      "id": 50,
+      "display": 50,
+      "title": "图怎么变成 token",
+      "file": "lesson-50.html"
+    },
+    {
+      "id": 51,
+      "display": 51,
+      "title": "VLM 怎么组装",
+      "file": "lesson-51.html"
+    },
+    {
+      "id": 52,
+      "display": 52,
+      "title": "长上下文为什么难",
+      "file": "lesson-52.html"
+    },
+    {
+      "id": 53,
+      "display": 53,
+      "title": "长上下文怎么跑得动",
+      "file": "lesson-53.html"
+    },
+    {
+      "id": 54,
+      "display": 54,
+      "title": "怎么组合与选型",
+      "file": "lesson-54.html"
     }
   ]
 }

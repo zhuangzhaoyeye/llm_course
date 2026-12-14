@@ -20,6 +20,7 @@
     正文里的 " 和换行必须转义，否则整个 <script> 语法崩掉（历史 Bug 之一）。
 """
 import json
+import os
 import re
 import subprocess
 import sys
@@ -91,17 +92,24 @@ EXTERNAL_RESOURCE_RE = re.compile(
 
 
 def deliver_to_downloads(data: bytes) -> None:
-    """把产物复制到 ~/Downloads，方便直接双击打开。复制失败只告警，不让构建失败。"""
+    """把产物复制到 ~/Downloads，方便直接双击打开。复制失败只告警，不让构建失败。
+
+    2026-11-30 用户要求：**默认不自动打开浏览器**（切窗口会打断用户用电脑）。
+    需要预览时显式传 `--open`。
+    """
     target = Path.home() / "Downloads" / OUT.name
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
         print(f"OK    已复制到 {target}")
-        try:
-            subprocess.run(["open", str(target)], check=False)
-            print(f"OK    已用浏览器打开 {target}")
-        except OSError as exc:
-            print(f"WARN  自动打开失败（文件已就绪）：{exc}")
+        if os.environ.get("BUILD_OPEN") == "1" or "--open" in sys.argv:
+            try:
+                subprocess.run(["open", str(target)], check=False)
+                print(f"OK    已用浏览器打开 {target}")
+            except OSError as exc:
+                print(f"WARN  自动打开失败（文件已就绪）：{exc}")
+        else:
+            print("OK    未自动打开浏览器（需要预览请加 --open 或 BUILD_OPEN=1）")
     except OSError as exc:
         print(f"WARN  复制到 {target} 失败（构建产物本身有效）：{exc}")
 

@@ -1,0 +1,209 @@
+<div class="main-container">
+
+
+  <div class="lesson-intro">
+    <h2>第 49 课：多模态为什么难</h2>
+    <p class="subtitle">上一部分我们把 Agent 的运行时、规则、技能、编排讲完了——可它们有一个共同前提：<strong>输入全是文字</strong>。一张图为什么进不去？这一课把"看不懂图"拆成三个可算的障碍——<strong>图不是离散符号、图太大、图里没有"词"</strong>——并走通最小的一条路：<strong>切 patch → 对齐图文 → 接上语言模型 → 看清账单</strong>。</p>
+
+    <div class="lesson-goal">
+      <div class="goal-label">🎯 学完这 6 步你将能够：</div>
+      <div class="goal-text">① 说清像素与 token 的本质差别，并算出边长与 token 数的平方关系<br>② 用 CLIP 的零样本读数解释"对齐"解决的是哪一类问题、又为什么还不够<br>③ 画出"编码器 → 投影层 → 语言模型"这条最小路径，并算出一张图会占掉多少上下文</div>
+    </div>
+
+    <div class="roadmap">
+      <div class="roadmap-title">🗺 本节推理链（6 步：为什么进不去 → 怎么变成 token → 怎么对齐 → 对齐为什么不够 → 怎么接上语言模型 → 代价在哪）</div>
+      <div class="roadmap-flow">
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">模型的第一层是<strong>按 token 编号查表</strong>，而一张 224×224 图是 <b class="rn-key">150,528 个连续小数</b>——没有编号、没有语义、长度不定，<strong>所以</strong>图进不去。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">既然模型只认离散单元，<strong>所以</strong>得先造出图像的"词"——切成 16×16 的 <b class="rn-key">patch</b>：224px 下 14×14 = <b class="rn-key">196 个 token</b>（位置数压缩 256 倍）。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">有了 196 个视觉 token，它们和词向量还不在同一空间，<strong>所以</strong>要用 4 亿图文对做<b class="rn-key">对比学习</b>（CLIP）：零样本 ImageNet <b class="rn-key">76.2%</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">可 CLIP 是<b class="rn-key">双塔</b>，没有 <b class="rn-key">decoder</b>，只输出相似度分数、不生成句子——<strong>因此</strong>它只能做选择题，不能写作文。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">要"说话"，<strong>所以</strong>把视觉 token 接进语言模型：中间加<b class="rn-key">投影层</b>把 1024 维翻成 4096 维（单层 ≈4.19M 参数），1.5 版的 336px 图 = <b class="rn-key">576 个视觉 token</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">接上之后，账单很硬：一张 1024² 图 ≈ <b class="rn-key">1,398 token</b>（Anthropic 口径）≈ 56 段提问，<strong>于是</strong>逼出"怎么切得更省、怎么组装得更高效"（第 50、51 课）。</span></div>
+      </div>
+    </div>
+
+    <div class="meta-tags"><span class="meta-tag">多模态</span><span class="meta-tag">CLIP</span><span class="meta-tag">patch</span><span class="meta-tag">视觉 token</span><span class="meta-tag">投影层</span><span class="meta-tag">VLM</span></div>
+  </div>
+
+  <!-- ============ CARD 1 ============ -->
+  <div class="card" data-card="49-1">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">上一部分我们把 Agent 的运行时、规则、技能、编排都讲透了——它能读文件、能调工具、能写代码，为什么就是看不懂一张图？模型内部到底缺了哪样东西，让一张图片进不去？</div><div class="card-q-hint">提示：回想第 4 课的 tokenization——模型第一层做的事是「拿一个整数编号去查表」。一张图的像素，能变成这样的编号吗？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>多模态</strong>（multimodal，指模型同时处理文字以外的图像、音频等输入）。2021 年 CLIP 用 4 亿对图文把「图和文字」放进同一个向量空间；2023 年 LLaVA 把图像接进语言模型，形成今天 VLM（Vision-Language Model，视觉语言模型）的常见结构。但它们都必须先解决同一件事：<strong>把连续的像素变成离散的 token</strong>。</div>
+      <div class="content-section"><p>上一课收口了 Agent 的四种设计哲学，那些 Agent 有一个共同前提：<strong>输入全是文字</strong>。这一课问：一张图为什么进不去？</p><p><strong>因为</strong>模型的第一层是"查表"：文本先被切成 token（词元，模型处理的最小单位），每个 token 是一个整数编号，模型拿这个编号去嵌入表里取一行向量。<strong>就像</strong>图书馆按索书号取书——你手里必须有一个编号，管理员才取得到书。</p><p>可一张 224×224 的彩色图是 <strong>150,528 个连续的小数</strong>，既没有编号可查，也没有"词"的边界。<strong>所以</strong>不是模型"不愿意看"，是它没有能接住像素的入口。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第一笔账：文字和图像，差在哪</div>
+        <div class="step"><div class="step-title">Step 1：两种输入的表示对比</div>
+          <table><tr><th>输入类型</th><th>基本单元</th><th>规模</th><th>第一层怎么处理</th></tr><tr><td>文本</td><td>token（词表编号）</td><td>一个词 = 1 个整数</td><td>按编号查嵌入表</td></tr><tr><td>图像</td><td>像素值</td><td>224×224×3 = <strong>150,528</strong> 个连续小数</td><td>无编号可查</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：224 × 224 × 3 = 150,528。文本的入口是"编号"，图像的输入是"数值"。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：规模差多少</div>
+          <table><tr><th>输入</th><th>单元数</th></tr><tr><td>一句 10 个词的话</td><td>10 个编号</td></tr><tr><td>一张 224×224 小图</td><td>150,528 个连续值</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：150,528 ÷ 10 ≈ 15,053 倍——不是同一个量级的问题。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：图像还缺"语义"</div>
+          <table><tr><th>约束</th><th>文本怎么满足</th><th>图像为什么卡住</th></tr><tr><td>离散化</td><td>分词器切成 token</td><td>像素没有自然边界</td></tr><tr><td>语义</td><td>词本身带含义</td><td>单个像素值 0.37 没有含义</td></tr><tr><td>定长</td><td>一个词占一个位置</td><td>图的大小不固定</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">三条约束一条都不满足——所以"看懂图"的第一步不是加个视觉模块，而是先造出图像的"词"。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有 token 化 → 文本能进模型；没有离散化 → 150,528 个浮点数既没有编号、也没有语义、长度还不固定。所以"看不懂图"不是能力问题，是<strong>入口问题</strong>：模型缺的不是"眼睛"，是能把像素切成"词"的那把刀。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','49-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','49-1')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-49-1" class="llm-section"><button class="llm-btn" onclick="startChat('49-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="49-1"><div class="chat-toolbar"><button onclick="copyChat('49-1')">📋 复制对话</button><button onclick="clearChat('49-1')">🗑 清空</button><button onclick="stopLLM('49-1')" id="stop-btn-49-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('49-1')" id="regenerate-btn-49-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="49-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「为什么模型看不懂图」有疑问？比如「像素和 token 到底差在哪」「图像为什么不能直接摊平喂进去」？<br><br>告诉我你卡在哪一步，我用具体数字帮你算一遍。</div></div><div class="chat-input-row"><textarea data-input="49-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('49-1')}" rows="1" placeholder="例如：为什么不能直接把像素摊平喂进去？"></textarea><button onclick="sendLLM('49-1')">发送</button></div></div></div>
+      <div id="tab-qna-49-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('49-1')">🔄 换一批</button></div><div class="qna-list" data-qna="49-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 2 ============ -->
+  <div class="card" data-card="49-2">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">既然模型只认离散的 token，那就把图切碎——一张 224×224 的图，应该切成多少块？每块又怎么变成一个和"词"一样的向量？</div><div class="card-q-hint">提示：切块要大小一致、不重叠。先算一行能切几块，再平方；最后想想每块怎么变成定长向量。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>Vision Transformer</strong>（ViT，Dosovitskiy 等，2020，arXiv:2010.11929）把图像切成固定大小的 <strong>patch</strong>（图像小块），每个 patch 展平后过一个线性层变成向量，之后就和文本 token 一样送进 Transformer。这一步是整个多模态路线的地基——CLIP、LLaVA、Qwen-VL 全部沿用。</div>
+      <div class="content-section"><p>上一张说图像缺"词"，这一张就造词。ViT 的做法很直接：把图切成 16×16 的小方块，每块当一个"词"。</p><p><strong>就像</strong>把一张照片剪成邮票大小的方块，每块编一个号排成一列——原本"一整个画面"，变成"196 张邮票的序列"。<strong>关键是切法要规整</strong>：不重叠、大小一致，块数才可预测，模型才知道第 5 块紧挨着第 6 块。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第二笔账：一张图切出多少个 token</div>
+        <div class="step"><div class="step-title">Step 1：一行切几块</div>
+          <table><tr><th>量</th><th>算式</th><th>结果</th></tr><tr><td>一行块数</td><td>224 ÷ 16</td><td><strong>14</strong></td></tr><tr><td>总块数</td><td>14 × 14</td><td><strong>196</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：224 ÷ 16 = 14，14 × 14 = 196——这就是 196 个"视觉 token"。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：每块怎么变成向量</div>
+          <table><tr><th>步骤</th><th>维度</th></tr><tr><td>展平一个 patch（16×16×3）</td><td>768</td></tr><tr><td>线性投影（ViT-Base）</td><td>768 → 768</td></tr><tr><td>再加一个 [CLS] token</td><td>196 + 1 = <strong>197</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：16 × 16 × 3 = 768。每块从"768 个数"变成"一个 768 维向量"，从此和词向量同构。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：压缩了多少</div>
+          <table><tr><th>项</th><th>数值</th></tr><tr><td>像素位置数</td><td>224 × 224 = 50,176</td></tr><tr><td>token 数</td><td>196</td></tr><tr><td>压缩比</td><td>50,176 ÷ 196 = <strong>256</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：位置数 50,176 ÷ 196 = 256 倍——注意压的是「位置数」；每个 token 仍有 768 维，196×768 = 150,528，标量总数没变，变的只是「一个位置」变成「一个 token」。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：换 patch 大小会怎样</div>
+          <table><tr><th>patch 大小</th><th>网格</th><th>token 数</th></tr><tr><td>32×32</td><td>7×7</td><td>49</td></tr><tr><td>16×16</td><td>14×14</td><td>196</td></tr><tr><td>14×14</td><td>16×16</td><td>256</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">同一个 224 输入，patch 越小 token 越多——这条曲线是第 50 课要算的主线。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有 patch 化 → 图像变成 196 个向量，和文本 token 同构，可以进同一个 Transformer；没有 → 15 万个浮点数无从下手。但代价已经出现：196 个 token 已经比一句话（20–30 token）长 6–10 倍——<strong>"能看"的代价，是"很占地方"</strong>。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','49-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','49-2')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-49-2" class="llm-section"><button class="llm-btn" onclick="startChat('49-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="49-2"><div class="chat-toolbar"><button onclick="copyChat('49-2')">📋 复制对话</button><button onclick="clearChat('49-2')">🗑 清空</button><button onclick="stopLLM('49-2')" id="stop-btn-49-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('49-2')" id="regenerate-btn-49-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="49-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「图怎么切成 token」有疑问？比如「为什么是 16×16」「patch 大小怎么选」？<br><br>告诉我你的图有多大，我帮你算它会被切成多少个 token。</div></div><div class="chat-input-row"><textarea data-input="49-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('49-2')}" rows="1" placeholder="例如：patch 大小是怎么定的？"></textarea><button onclick="sendLLM('49-2')">发送</button></div></div></div>
+      <div id="tab-qna-49-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('49-2')">🔄 换一批</button></div><div class="qna-list" data-qna="49-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 3 ============ -->
+  <div class="card" data-card="49-3">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">196 个向量是有了，但机器怎么知道这 196 个向量和「一只猫」这三个字说的是同一件事？总得有人教它把图和文对上吧？</div><div class="card-q-hint">提示：如果让图和文的向量落在同一个空间里，「猫的图」和「猫这个词」的距离应该很近。怎么用现成的图文对把这件事训出来？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>CLIP</strong>（Radford 等，2021，arXiv:2103.00020）用 <strong>4 亿对图文</strong>做<strong>对比学习</strong>（contrastive learning：把一批里配对成功的图文拉近、配对失败的推远）。它不生成文字，只学"这张图和这句话配不配"——却第一次让零样本图像分类成为现实。</div>
+      <div class="content-section"><p>上一张把图变成了 196 个视觉 token，但它们和词向量还各说各话。CLIP 的办法是：同时训练一个图像编码器和一个文本编码器，让匹配的图文向量靠近、不匹配的推远。</p><p><strong>就像</strong>给图和文各发一张同一套坐标系的"门牌"：猫的照片和"一只猫"这句话拿到相近的门牌号，狗的照片就离得远。<strong>所以</strong>下面算一个 batch 里这件事怎么落地。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第三笔账：对比学习一个 batch 在算什么</div>
+        <div class="step"><div class="step-title">Step 1：一个 batch 里的相似度矩阵</div>
+          <table><tr><th>项</th><th>数值</th></tr><tr><td>batch 内图文对</td><td>N = 32,768（论文训练配置）</td></tr><tr><td>相似度矩阵</td><td>32,768 × 32,768 ≈ <strong>1.07×10⁹</strong> 个格</td></tr><tr><td>正样本</td><td>对角线上的 32,768 个</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：32,768² = 1,073,741,824 ≈ 1.07×10⁹——每步要给十亿个组合打分，这也是为什么 CLIP 需要超大 batch。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：损失函数在做什么</div>
+          <table><tr><th>符号</th><th>含义</th></tr><tr><td>InfoNCE</td><td>−log( exp(正样本相似度/τ) ÷ Σⱼ exp(第 j 个相似度/τ) )</td></tr><tr><td>τ（温度）</td><td>0.07（论文配置）</td></tr><tr><td>τ 的作用</td><td>越小越盯着"最难的负样本"</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：把"正样本得分"除以"全部得分的和"——分子越大、分母越小，损失越低，图和文就越靠拢。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：训完能干什么</div>
+          <table><tr><th>指标</th><th>数值</th></tr><tr><td>零样本 ImageNet top-1</td><td><strong>76.2%</strong>（ViT-L/14@336）</td></tr><tr><td>全监督 ResNet-50</td><td>76.1%</td></tr><tr><td>用掉的 ImageNet 标注</td><td><strong>0</strong> 个</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：不用一张 ImageNet 训练图，就和有 128 万标注的 ResNet-50 打平（76.2% vs 76.1%）。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有对比学习 → 图和文落进同一空间，"配不配"变成一个可算的数，零样本就能到 76.2%；没有 → 图像向量和词向量各说各话，"猫的图"和"猫"永远对不上。这就是"对齐"：它把两种模态变成可比较的邻居。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','49-3')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','49-3')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-49-3" class="llm-section"><button class="llm-btn" onclick="startChat('49-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="49-3"><div class="chat-toolbar"><button onclick="copyChat('49-3')">📋 复制对话</button><button onclick="clearChat('49-3')">🗑 清空</button><button onclick="stopLLM('49-3')" id="stop-btn-49-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('49-3')" id="regenerate-btn-49-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="49-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 CLIP 的对比学习有疑问？比如「为什么要超大 batch」「温度 τ 是干什么的」？<br><br>告诉我你想弄清哪一步，我带你算一遍。</div></div><div class="chat-input-row"><textarea data-input="49-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('49-3')}" rows="1" placeholder="例如：为什么 CLIP 需要那么大的 batch？"></textarea><button onclick="sendLLM('49-3')">发送</button></div></div></div>
+      <div id="tab-qna-49-3" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('49-3')">🔄 换一批</button></div><div class="qna-list" data-qna="49-3"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 4 ============ -->
+  <div class="card" data-card="49-4">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">既然 CLIP 已经能判断「这张图像不像猫」，为什么它还是不能替你描述这张图里发生了什么？差的那一步到底是什么？</div><div class="card-q-hint">提示：先看 CLIP 前向最后一步产出了什么——是两组向量之间的距离，还是一串词？再做选择题时，候选是从哪儿来的？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>CLIP 是<strong>双塔</strong>（two-tower）结构：图像塔和文本塔各自独立编码，没有 decoder（解码器，把向量还原成词的组件），只在最后算余弦相似度。它天生擅长"从一组候选里挑最配的那个"，不擅长"自由生成一段描述"——这个差别决定了它只能当"分类器/检索器"，当不了"助手"。</div>
+      <div class="content-section"><p>上一张 CLIP 把图文对齐了，这一张看它的边界。</p><p><strong>因为</strong>CLIP 的输出只是一个相似度分数：给它 10 个候选标签，它能告诉你哪个最像；但你不给候选，它说不出话。<strong>就像</strong>一位只能做选择题、不会写作文的考生：选项给他，他判断得很准；让他自己描述，他张不开嘴。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第四笔账：打分与造句，差在哪</div>
+        <div class="step"><div class="step-title">Step 1：两种任务要的输出不同</div>
+          <table><tr><th>任务</th><th>输入</th><th>需要的输出</th><th>CLIP 能给吗</th></tr><tr><td>零样本分类</td><td>图 + 固定标签集</td><td>选一个标签</td><td>能（76.2%）</td></tr><tr><td>开放描述</td><td>只有图</td><td>一句话</td><td>不能（双塔不生成）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">同一张图，任务不同：一个是"从 N 个里选 1 个"，一个是"从 0 写到 1"。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：为什么双塔生成不了</div>
+          <table><tr><th>结构</th><th>能力</th><th>局限</th></tr><tr><td>双塔（CLIP）</td><td>两个向量算相似度</td><td>没有解码器，不产文本</td></tr><tr><td>编码器-解码器</td><td>先编码再逐词生成</td><td>需要语言模型那一半</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">CLIP 的两座塔都只到"向量"为止，没有"把向量变回词"的解码器。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：所以缺的是什么</div>
+          <table><tr><th>组件</th><th>参数量级</th></tr><tr><td>CLIP 视觉塔（ViT-L/14）</td><td>约 0.3B</td></tr><tr><td>一个能说话的语言模型</td><td>7B 级</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：从"能打分"到"能造句"，缺的不是一个分类头，而是一整个会生成的语言模型——参数量差 20 倍以上。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有对齐 → 能做检索、分类、图文匹配；没有生成能力 → 描述、问答、按图写代码全做不了。要把"打分"变成"说话"，必须再借一个语言模型——这正是下一张卡要接的那一环。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','49-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','49-4')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-49-4" class="llm-section"><button class="llm-btn" onclick="startChat('49-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="49-4"><div class="chat-toolbar"><button onclick="copyChat('49-4')">📋 复制对话</button><button onclick="clearChat('49-4')">🗑 清空</button><button onclick="stopLLM('49-4')" id="stop-btn-49-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('49-4')" id="regenerate-btn-49-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="49-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「CLIP 为什么不够」有疑问？比如「双塔和编码器-解码器差在哪」「CLIP 能不能直接做 VQA」？<br><br>告诉我你的用途，我帮你判断该用 CLIP 还是 VLM。</div></div><div class="chat-input-row"><textarea data-input="49-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('49-4')}" rows="1" placeholder="例如：CLIP 能不能直接回答关于图的问题？"></textarea><button onclick="sendLLM('49-4')">发送</button></div></div></div>
+      <div id="tab-qna-49-4" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('49-4')">🔄 换一批</button></div><div class="qna-list" data-qna="49-4"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 5 ============ -->
+  <div class="card" data-card="49-5">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">把会看图的编码器和会说话的 LLM 拼起来，中间为什么还要加一个「投影层」？不加会怎样？</div><div class="card-q-hint">提示：比一比两边的向量维度——视觉编码器吐出来多少维，语言模型的词向量又是多少维？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>LLaVA</strong>（Liu 等，2023，arXiv:2304.08485）是最早被广泛复现的 VLM 组装方案：初版用 CLIP ViT-L/14（224px）配<strong>单层线性投影</strong>，Vicuna 当语言模型；1.5 版（arXiv:2310.03744）换成 ViT-L-336px + <strong>两层 MLP</strong> 投影，全流程 8×A100 约 1 天。<strong>投影层</strong>（projector）的作用是把视觉向量翻译成语言模型能读的维度。</div>
+      <div class="content-section"><p>上一张说 CLIP 缺一个会生成的模型，这一张就拼。</p><p><strong>因为</strong>两边的"单位"不一样：视觉编码器输出 1024 维，7B 语言模型的词向量是 4096 维——直接接上，维度都对不齐。<strong>就像</strong>两个国家的人开会，各说各的语言，中间必须有一个翻译，把 A 的话翻成 B 听得懂的句子。投影层就是这个翻译官。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第五笔账：投影层与视觉 token 预算</div>
+        <div class="step"><div class="step-title">Step 1：维度差多少</div>
+          <table><tr><th>端</th><th>维度</th></tr><tr><td>视觉编码器输出（ViT-L）</td><td>1024</td></tr><tr><td>7B 语言模型词向量</td><td>4096</td></tr><tr><td>投影矩阵</td><td>1024 × 4096</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：1024 × 4096 = 4,194,304 ≈ <strong>4.19M</strong> 参数（单层即此规模；1.5 版两层 MLP 的第二层 4096→4096 另加 16.78M）。比 7B 模型小三个数量级，却决定了图能不能"被听懂"。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：一张图接进去占多少位置（LLaVA-1.5 的 336px 配置）</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>336px 图的 patch 网格</td><td>336 ÷ 14</td><td>24 × 24 = <strong>576</strong></td></tr><tr><td>一句话</td><td>—</td><td>约 20–30 token</td></tr><tr><td>一张图 ≈ 几段话</td><td>576 ÷ 25</td><td>≈ <strong>23 倍</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：一张 336px 的图 = 576 个视觉 token，相当于 23 段短提问的长度。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：两阶段训练各训什么</div>
+          <table><tr><th>阶段</th><th>数据</th><th>训练谁</th><th>目标</th></tr><tr><td>① 特征对齐</td><td>558K/595K 图文对</td><td>只训投影层</td><td>视觉向量对上词空间</td></tr><tr><td>② 指令微调</td><td>158K 指令数据</td><td>投影层 + LLM</td><td>学会按指令回答</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：先花小钱（595K 对齐）把"翻译"训好，再花大钱（158K 指令）教它听话——LLaVA-1.5 全流程 8×A100 约 1 天。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有投影层 → 1024 维视觉向量翻译成 4096 维，能进 LLM；没有 → 维度对不上，接不进去。有对齐训练 → 投影层学会"图说什么"；没有 → 视觉 token 只是噪声。代价：一张图 576 token，挤占上下文——这直接把下一张卡的"账单"摆上了桌。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','49-5')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','49-5')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-49-5" class="llm-section"><button class="llm-btn" onclick="startChat('49-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="49-5"><div class="chat-toolbar"><button onclick="copyChat('49-5')">📋 复制对话</button><button onclick="clearChat('49-5')">🗑 清空</button><button onclick="stopLLM('49-5')" id="stop-btn-49-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('49-5')" id="regenerate-btn-49-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="49-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「VLM 怎么组装」有疑问？比如「投影层为什么是 MLP 不是线性层」「两阶段训练能不能合成一步」？<br><br>告诉我你想调的模型规模，我帮你算视觉 token 的预算。</div></div><div class="chat-input-row"><textarea data-input="49-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('49-5')}" rows="1" placeholder="例如：投影层为什么不能省？"></textarea><button onclick="sendLLM('49-5')">发送</button></div></div></div>
+      <div id="tab-qna-49-5" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('49-5')">🔄 换一批</button></div><div class="qna-list" data-qna="49-5"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 6 ============ -->
+  <div class="card" data-card="49-6">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">一条「图 → 196 个 patch → 576 个视觉 token → 语言模型」的路走通了，可它到底有多贵？一张图会占掉多少上下文？</div><div class="card-q-hint">提示：把一张图的 token 数，和一个普通提问的 token 数放在一起比；再想想不同厂商的计法一样吗。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>各家对图像 token 的计法不同：Anthropic 官方文档给的经验公式是 <strong>tokens ≈ (宽 × 高) ÷ 750</strong>，并把长边缩到 1568px、总量压到 1.15 百万像素以内；LLaVA 一类开源方案按 patch 数计（336px → 576）。<strong>口径不同，同一张图能差 2 倍以上</strong>——所以引用时必须写清用哪个口径。</div>
+      <div class="content-section"><p>上一张把 VLM 拼起来了，这一张算账单。</p><p><strong>因为</strong>上下文是有限的，一张图占的位置就是文字让出来的位置。<strong>就像</strong>出差只给一个行李箱：多带一台相机，就少带两件衣服。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第六笔账：一张图值多少 token</div>
+        <div class="step"><div class="step-title">Step 1：一张 1024×1024 图要多少 token</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>像素总数</td><td>1024 × 1024</td><td>1,048,576</td></tr><tr><td>按 750 折算</td><td>1,048,576 ÷ 750</td><td><strong>≈ 1,398</strong></td></tr><tr><td>是否触发缩放</td><td>1.05 MP vs 上限 1.15 MP</td><td>否</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术（Anthropic 口径）：1,048,576 ÷ 750 = 1,398.1，取 1,398 token。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：换算成"提问"</div>
+          <table><tr><th>项</th><th>数值</th></tr><tr><td>一次提问</td><td>约 25 token</td></tr><tr><td>一张 1024² 图</td><td>1,398 token</td></tr><tr><td>相当于</td><td>1,398 ÷ 25 ≈ <strong>56 段提问</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：发一张图，等于先塞进五十多段提问的量。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：4 张图在 8K 窗口里占多少</div>
+          <table><tr><th>项</th><th>数值（LLaVA 口径 576/图）</th></tr><tr><td>4 张图</td><td>576 × 4 = 2,304 token</td></tr><tr><td>8K 窗口</td><td>8,192 token</td></tr><tr><td>占比</td><td>2,304 ÷ 8,192 = <strong>28.1%</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：4 张图就吃掉近三成窗口——文字、工具返回、历史对话全都要跟它抢。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有 patch 化 + 对齐 + 投影 → 模型真的能看图了；没有 → 只能处理文字。但账单很硬：一张 1024² 图 ≈ 56 段提问（Anthropic 口径），4 张 336px 图吃掉 8K 窗口的 28%（LLaVA 口径）。所以"能看"之后，下一步不是"多看几张"，而是<strong>怎么把图切得更省、把 VLM 组装得更高效</strong>——那是第 50、51 课；再往后，是"读得更多到底值不值"（第 52–54 课）。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','49-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','49-6')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-49-6" class="llm-section"><button class="llm-btn" onclick="startChat('49-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="49-6"><div class="chat-toolbar"><button onclick="copyChat('49-6')">📋 复制对话</button><button onclick="clearChat('49-6')">🗑 清空</button><button onclick="stopLLM('49-6')" id="stop-btn-49-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('49-6')" id="regenerate-btn-49-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="49-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「一张图多贵」有疑问？比如「我的图为什么比同事算出来的 token 多」「哪种口径该用」？<br><br>把你的图片尺寸发我，我按两种口径各算一遍。</div></div><div class="chat-input-row"><textarea data-input="49-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('49-6')}" rows="1" placeholder="例如：我一次要传 10 张图，够用吗？"></textarea><button onclick="sendLLM('49-6')">发送</button></div></div></div>
+      <div id="tab-qna-49-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('49-6')">🔄 换一批</button></div><div class="qna-list" data-qna="49-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <div class="footer-nav">
+    <p style="font-size:14px;">第 49 课完成 · 第九部分「多模态与长上下文」从这里开始</p>
+    <a href="#" onclick="switchLesson(48);return false;">← 上一课：四种设计哲学与选型</a>
+    <a href="#" onclick="switchLesson(50);return false;">下一课：图怎么变成 token →</a>
+  </div></div>

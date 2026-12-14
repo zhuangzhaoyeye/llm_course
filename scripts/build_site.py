@@ -30,9 +30,9 @@ ROOT = build.ROOT
 OUT_DIR = ROOT / "site"
 BASE = "https://zhuangzhaoyeye.github.io/llm-course/"
 COURSE = "第一性原理大模型课程"
-INDEX_TITLE = "第一性原理大模型课程：写给算法工程师，从 Transformer 到 Agent（48 课）"
+INDEX_TITLE = "第一性原理大模型课程：写给算法工程师，从 Transformer 到 Agent（54 课）"
 INDEX_DESC = (
-    "写给传统算法工程师的大模型课程，48 课覆盖 Transformer、训练与推理工程、Agent 工程、自主研究、后训练与 Agent 工程范式。"
+    "写给传统算法工程师的大模型课程，54 课覆盖 Transformer、训练与推理工程、Agent 工程、自主研究、后训练、Agent 工程范式与多模态长上下文。"
     "每张卡片从一个问题出发，用具体数字把 Self-Attention、KV Cache、量化、RLHF、MCP 等机制从头算一遍。免登录，手机可看。"
 )
 BASE_KEYWORDS = "大模型课程,LLM 教程,算法工程师,推荐算法转大模型"

@@ -11,7 +11,7 @@
     </div>
 
     <div class="roadmap">
-      <div class="roadmap-title">🗺 本节推理链（4 把刀的判据递进 + 3 条支链：长序列 / MoE（即混合专家，每层用多个专家网络、每个 token 只激活其中少数几个）专用刀 / 选型；从"装不下"到"该切哪把刀"）</div>
+      <div class="roadmap-title">🗺 本节推理链（4 把刀的判据递进 + 2 条支链（长序列 / 选型，MoE 专用刀在正文展开）：长序列 / MoE（即混合专家，每层用多个专家网络、每个 token 只激活其中少数几个）专用刀 / 选型；从"装不下"到"该切哪把刀"）</div>
       <div class="roadmap-flow">
         <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">训一个 405B 稠密模型，<strong>要求</strong>把 6.5 TB 的训练状态分摊到每张只有 80 GB 的卡上，而这一批 <b>token</b> 的激活还要另占地方——<strong>这就要求</strong>把"数据"和"模型"切成两块不同的刀。</span></div>
         <div class="roadmap-arrow">↓</div>

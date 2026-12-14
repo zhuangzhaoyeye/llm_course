@@ -1,0 +1,229 @@
+<div class="main-container">
+
+
+  <div class="lesson-intro">
+    <h2>第 50 课：图怎么变成 token</h2>
+    <p class="subtitle">上一课算清了「一张 224 图 = 196 个 token」，但只数了块数。这一课把切图这一步算到底：<strong>patch 大小、分辨率、token 数三者是一个乘法关系</strong>——边长翻倍，token 翻四倍；切得细换来细节，也换来账单。最后落到一张 4K 扫描件上：它到底要占多少 token？</p>
+
+    <div class="lesson-goal">
+      <div class="goal-label">🎯 学完这 6 步你将能够：</div>
+      <div class="goal-text">① 用边长公式算出任意分辨率的视觉 token 数<br>② 说清 patch 大小与细节、成本之间的取舍<br>③ 判断动态分辨率与切块方案在什么场景下是必要的</div>
+    </div>
+
+    <div class="roadmap">
+      <div class="roadmap-title">🗺 本节推理链（6 步：怎么变向量 → 怎么保位置 → 分辨率怎么放大账 → patch 怎么取舍 → 超大图怎么办 → 账单多少）</div>
+      <div class="roadmap-flow">
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">要让每个 patch 都变成模型能读的 <b class="rn-key">token</b>，就必须把 16×16×3 展平成 <b class="rn-key">768</b> 个数，再经投影矩阵变成 768 维向量。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">可是自注意力不看顺序，所以必须给 197 个位置各加一个 <b class="rn-key">position embedding</b>，否则打乱 patch 输出不变。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">位置解决后，分辨率一变，token 数就按边长平方涨：224→448 时 <b class="rn-key">196→784</b>，因此算力与上下文一起涨 4 倍。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">于是「切多细」成了取舍：patch 14 比 16 多 <b class="rn-key">30.6% token</b>，patch 32 只留 49 个 <b class="rn-key">token</b> 却丢细节。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">固定 224 遇到 4000×3000 扫描件会糊，所以出现 <b class="rn-key">dynamic resolution</b>：Qwen2-VL 一个 token 覆盖 28×28 像素，224 图压到 <b class="rn-key">66 token</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">于是账单落定：4K 图按 28×28 等效切出 <b class="rn-key">15,444 token</b>，一张图顶 10.3 篇千字文。</span></div>
+      </div>
+    </div>
+
+    <div class="meta-tags"><span class="meta-tag">patch</span><span class="meta-tag">视觉 token</span><span class="meta-tag">位置编码</span><span class="meta-tag">分辨率</span><span class="meta-tag">动态分辨率</span><span class="meta-tag">token 压缩</span></div>
+  </div>
+
+  <!-- ============ CARD 1 ============ -->
+  <div class="card" data-card="50-1">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">要让一张 224×224 图里的每个 patch 都变成一个 768 维 token，这一小块 16×16 的像素具体怎么算出来？</div><div class="card-q-hint">提示：先把 16×16×3 个数排成一长条，再乘一个矩阵；想想输入维度和输出维度各是多少。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>Vision Transformer</strong>（ViT，Dosovitskiy 等，2020，arXiv:2010.11929）：把图切成固定大小的 <strong>patch</strong>（图像小块），每个 patch 展平后过一个线性层，得到 <strong>patch embedding</strong>（块嵌入）。ViT-Base 的隐藏维度是 <strong>768</strong>，所以一个 16×16 的 RGB patch 恰好展平成 768 个数，投影后仍是一个 768 维向量。</div>
+      <div class="content-section"><p>上一课我们数出 224×224 图有 196 个 patch，这一张看每个 patch 怎么变成模型认识的向量。</p><p><strong>patch 先展平</strong>（flatten，把二维小块按固定顺序读成一维长条）：16×16 个像素 × 3 个颜色通道 = <strong>768 个数</strong>；再乘一个 768×768 的线性投影矩阵，得到一个 <strong>768 维的 patch token</strong>。<strong>就像</strong>把一张小票上的 768 个数字压成一条 768 位的摘要——注意这里只是线性投影，真正的语义要等后面的 Transformer 层和训练。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第一笔账：一个 patch 怎么变成 768 维</div>
+        <div class="step"><div class="step-title">Step 1：展平一个 patch</div>
+          <table><tr><th>量</th><th>算式</th><th>结果</th></tr><tr><td>块内像素</td><td>16 × 16</td><td>256 个</td></tr><tr><td>颜色通道</td><td>RGB</td><td>3 个</td></tr><tr><td>展平维度</td><td>16 × 16 × 3</td><td><strong>768</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：16×16×3 = 768。一个 patch 的原始信息就是 768 个数。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：乘投影矩阵</div>
+          <table><tr><th>项</th><th>数值</th></tr><tr><td>输入维度</td><td>768</td></tr><tr><td>输出维度（ViT-Base）</td><td>768</td></tr><tr><td>矩阵参数量</td><td>768 × 768 = <strong>589,824</strong> ≈ 0.59M</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：768×768 = 589,824。这个矩阵所有 patch 共用，不是每块一个。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：排成一条序列</div>
+          <table><tr><th>项</th><th>数量</th></tr><tr><td>patch token</td><td>196</td></tr><tr><td>[CLS] token</td><td>1</td></tr><tr><td>序列长度</td><td>196 + 1 = <strong>197</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：196 + 1 = 197。197 个 token 排成一列，才送进 Transformer。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：和原图比，数变多了吗</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>原图像素数</td><td>224 × 224 × 3</td><td>150,528</td></tr><tr><td>序列总标量</td><td>197 × 768</td><td><strong>151,296</strong></td></tr><tr><td>差值</td><td>151,296 − 150,528</td><td>768（就是 [CLS]）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：197×768 = 151,296；151,296−150,528 = 768。标量总数几乎没变，变的是「一个位置」从一个像素变成一整个 patch 的向量。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有展平 + 投影 → 一个 patch 变成 768 维 token，和词向量同构，能进 Transformer；没有 → 768 个原始像素数没有统一入口。这一步是 768→768 的全秩线性投影，本身不压缩信息；真正的代价是<b>建模粒度</b>变了：注意力只能在 patch 粒度交互，像素级细节要靠后续层在块间整合。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','50-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','50-1')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-50-1" class="llm-section"><button class="llm-btn" onclick="startChat('50-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="50-1"><div class="chat-toolbar"><button onclick="copyChat('50-1')">📋 复制对话</button><button onclick="clearChat('50-1')">🗑 清空</button><button onclick="stopLLM('50-1')" id="stop-btn-50-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('50-1')" id="regenerate-btn-50-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="50-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「patch 怎么变向量」有疑问？比如「768 维怎么来的」「投影矩阵为什么也是 768×768」？<br><br>告诉我你卡在哪一步，我用具体数字帮你算一遍。</div></div><div class="chat-input-row"><textarea data-input="50-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('50-1')}" rows="1" placeholder="例如：为什么一个 patch 正好是 768 维？"></textarea><button onclick="sendLLM('50-1')">发送</button></div></div></div>
+      <div id="tab-qna-50-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('50-1')">🔄 换一批</button></div><div class="qna-list" data-qna="50-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 2 ============ -->
+  <div class="card" data-card="50-2">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">patch 排成一列送进去以后，模型凭什么知道哪一块在左上、哪一块在右下？如果把 196 个 patch 打乱顺序，为什么输出可能完全不变？</div><div class="card-q-hint">提示：想想自注意力对输入顺序敏不敏感；ViT 在 patch 向量上又加了什么。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>ViT 用<strong>可学习的 1D 位置嵌入</strong>（learnable 1D position embeddings）：给 197 个位置各准备一个可训练向量，加到对应 patch token 上（arXiv:2010.11929 §3.1）。Qwen2-VL 后来换成 <strong>2D-RoPE</strong>（按行、列坐标旋转），这样换分辨率时不必重学位置表（arXiv:2409.12191）。</div>
+      <div class="content-section"><p>上一张把每个 patch 变成了一个 768 维 token，但这里有个坑：自注意力只看两两关系，<strong>不看先后</strong>——把 196 个 patch 打乱，输出集合不变。</p><p><strong>因为</strong>没有位置信息时，196 个 token 只是一袋 patch，左上和右下无法区分。<strong>所以</strong> ViT 准备一张 197 行的位置表，第 i 行加给第 i 个 token。<strong>就像</strong>给每个座位发一个座位号——内容一样，号不同，模型才知道谁挨着谁。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第二笔账：位置信息值多少参数</div>
+        <div class="step"><div class="step-title">Step 1：没有位置会怎样</div>
+          <table><tr><th>输入</th><th>自注意力输出</th></tr><tr><td>按 1…196 顺序</td><td>一组结果</td></tr><tr><td>打乱成任意排列</td><td><strong>同一组结果</strong>（只换顺序）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">边界：自注意力对 token 排列等变，不注入位置就无法区分空间关系。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：ViT 的位置表多大</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>位置数</td><td>196 + 1（[CLS]）</td><td>197</td></tr><tr><td>每行维度</td><td>—</td><td>768</td></tr><tr><td>参数量</td><td>197 × 768</td><td><strong>151,296</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：197×768 = 151,296。位置表是可训练参数，不是固定公式。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：换分辨率，位置表还够吗</div>
+          <table><tr><th>输入</th><th>patch 网格</th><th>位置数</th></tr><tr><td>224×224</td><td>14 × 14</td><td>197</td></tr><tr><td>448×448</td><td>28 × 28</td><td><strong>785</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：448÷16 = 28，28×28 = 784，加 [CLS] 得 785。ViT 的做法是对原位置表做 2D 插值，把它扩到 785 行。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：Qwen2-VL 换了个办法</div>
+          <table><tr><th>方案</th><th>位置怎么来</th><th>换分辨率</th></tr><tr><td>ViT 可学习表</td><td>查 197 行表</td><td>要插值</td></tr><tr><td>Qwen2-VL 2D-RoPE</td><td>按行列坐标旋转</td><td>不查表，直接算</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">依据：Qwen2-VL 用 2D-RoPE 取代绝对位置嵌入，支持任意分辨率（arXiv:2409.12191 §2.1）。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有位置编码 → 197 个 token 有空间次序，模型知道谁挨着谁；没有 → 图退化成一袋 patch，左上和右下不可区分。固定位置表还有个隐形约束：换分辨率要插值——这正是第 5 张卡「动态分辨率」要绕开的麻烦。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','50-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','50-2')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-50-2" class="llm-section"><button class="llm-btn" onclick="startChat('50-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="50-2"><div class="chat-toolbar"><button onclick="copyChat('50-2')">📋 复制对话</button><button onclick="clearChat('50-2')">🗑 清空</button><button onclick="stopLLM('50-2')" id="stop-btn-50-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('50-2')" id="regenerate-btn-50-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="50-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「patch 的顺序」有疑问？比如「不加位置编码会怎样」「位置表怎么扩到更高分辨率」？<br><br>告诉我你卡在哪一步，我带你算一遍。</div></div><div class="chat-input-row"><textarea data-input="50-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('50-2')}" rows="1" placeholder="例如：位置编码为什么不能省？"></textarea><button onclick="sendLLM('50-2')">发送</button></div></div></div>
+      <div id="tab-qna-50-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('50-2')">🔄 换一批</button></div><div class="qna-list" data-qna="50-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 3 ============ -->
+  <div class="card" data-card="50-3">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">输入从 224×224 换成 448×448、patch 仍是 16×16，token 数会变成多少？是翻一倍，还是翻四倍？</div><div class="card-q-hint">提示：先算长和宽各切成几块，再平方；token 数跟着面积走。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>token 数的公式是 <strong>⌈H ÷ P⌉ × ⌈W ÷ P⌉</strong>（H、W 是图像高宽，P 是 patch 边长；补边口径）。若只保留完整块、裁掉余边，则用 <strong>⌊ ⌋</strong> 向下取整。分辨率翻倍意味着面积翻 4 倍，token 数也翻 4 倍——这条<strong>平方关系</strong>是后面所有「图像很贵」结论的源头。</div>
+      <div class="content-section"><p>上一张说换分辨率后位置表要跟着扩，这一张算清到底扩多少。</p><p>边长翻倍，每行块数翻倍，行数也翻倍，总数按平方涨。<strong>就像</strong>把方格纸的边长乘 2，格子数不是乘 2，而是乘 4——token 数也一样。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第三笔账：分辨率翻倍，token 翻四倍</div>
+        <div class="step"><div class="step-title">Step 1：224 输入切多少块</div>
+          <table><tr><th>量</th><th>算式</th><th>结果</th></tr><tr><td>每行块数</td><td>224 ÷ 16</td><td>14</td></tr><tr><td>总块数</td><td>14 × 14</td><td><strong>196</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：224÷16 = 14，14×14 = 196。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：448 输入翻几倍</div>
+          <table><tr><th>量</th><th>算式</th><th>结果</th></tr><tr><td>每行块数</td><td>448 ÷ 16</td><td>28</td></tr><tr><td>总块数</td><td>28 × 28</td><td><strong>784</strong></td></tr><tr><td>倍数</td><td>784 ÷ 196</td><td><strong>4 倍</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：448÷16 = 28，28×28 = 784，784÷196 = 4。边长 ×2，token ×4。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：换 patch 14 再算一次</div>
+          <table><tr><th>口径</th><th>算式</th><th>结果</th></tr><tr><td>裁边（只留完整块）</td><td>⌊256 ÷ 14⌋ = 18</td><td>18 × 18 = <strong>324</strong></td></tr><tr><td>补边（凑满一行）</td><td>⌈256 ÷ 14⌉ = 19</td><td>19 × 19 = 361</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：⌊256÷14⌋ = 18，18×18 = 324；若补边则 19×19 = 361。本课统一用裁边口径 324，实际实现会先把边长对齐到 14 的倍数。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：注意力成本涨得更快</div>
+          <table><tr><th>项</th><th>224 输入</th><th>448 输入</th><th>倍数</th></tr><tr><td>像素数</td><td>50,176</td><td>200,704</td><td>4</td></tr><tr><td>注意力分数</td><td>196² = 38,416</td><td>784² = 614,656</td><td><strong>16</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：196² = 38,416，784² = 614,656，后者是前者的 16 倍——token 翻 4 倍，两两比较翻 16 倍。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有平方关系 → 分辨率 ×2 时，token ×4、注意力 ×16，上下文和算力一起被吞；没有意识到 → 以为「图大一点没事」，实际一张 2 倍边长的图要花 4 倍的预算。这条曲线解释了两件事：为什么高分辨率贵，以及为什么第 51 课要压缩视觉 token。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','50-3')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','50-3')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-50-3" class="llm-section"><button class="llm-btn" onclick="startChat('50-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="50-3"><div class="chat-toolbar"><button onclick="copyChat('50-3')">📋 复制对话</button><button onclick="clearChat('50-3')">🗑 清空</button><button onclick="stopLLM('50-3')" id="stop-btn-50-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('50-3')" id="regenerate-btn-50-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="50-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「分辨率与 token 的平方关系」有疑问？比如「448 的图到底贵多少」「为什么注意力涨 16 倍」？<br><br>把你的图片尺寸发我，我帮你把两笔账都算出来。</div></div><div class="chat-input-row"><textarea data-input="50-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('50-3')}" rows="1" placeholder="例如：分辨率翻倍为什么不是 token 翻倍？"></textarea><button onclick="sendLLM('50-3')">发送</button></div></div></div>
+      <div id="tab-qna-50-3" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('50-3')">🔄 换一批</button></div><div class="qna-list" data-qna="50-3"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 4 ============ -->
+  <div class="card" data-card="50-4">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">既然 token 越少越省，为什么不干脆用 32×32 的大 patch？切细一点到底换来什么、又付出什么代价？</div><div class="card-q-hint">提示：对同一个 224 输入，算 32、16、14 三档的 token 数；再想每块覆盖多少像素、丢了什么。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>ViT 的模型名直接带 patch 大小：<strong>ViT-B/16</strong> 是 16×16，<strong>ViT-B/32</strong> 是 32×32（arXiv:2010.11929 §4.1 / Table 1）。patch 越小，序列越长、细节越多、算力越大；后续系统研究也观察到 patch 越小精度越高、成本越高（arXiv:2502.03738）。</div>
+      <div class="content-section"><p>上一张固定 patch 只改分辨率，这一张反过来固定 224 只改 patch。</p><p><strong>因为</strong>patch 是「看图的粒度」：块越小，一块里混进的内容越少，细节保得越多，但块数按平方涨。<strong>就像</strong>用马赛克拼图——格子越小越像原图，可格子数量涨得飞快。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第四笔账：patch 大小的三档取舍</div>
+        <div class="step"><div class="step-title">Step 1：同一个 224，三档切法</div>
+          <table><tr><th>patch</th><th>网格</th><th>token 数</th></tr><tr><td>32×32</td><td>7 × 7</td><td><strong>49</strong></td></tr><tr><td>16×16</td><td>14 × 14</td><td><strong>196</strong></td></tr><tr><td>14×14</td><td>16 × 16</td><td><strong>256</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：(224÷32)² = 49，(224÷16)² = 196，(224÷14)² = 256。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：相对变化有多大</div>
+          <table><tr><th>变化</th><th>算式</th><th>结果</th></tr><tr><td>16 → 14</td><td>(256 − 196) ÷ 196</td><td><strong>+30.6%</strong> token</td></tr><tr><td>16 → 32</td><td>49 ÷ 196</td><td>25%，省 <strong>75%</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：60÷196 ≈ 30.6%；49÷196 = 25%。切细 2 像素多三成 token，切粗一倍省四分之三。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：每块覆盖多少像素</div>
+          <table><tr><th>patch</th><th>每块像素</th><th>细节</th></tr><tr><td>32×32</td><td>1,024</td><td>小字、细线易糊</td></tr><tr><td>16×16</td><td>256</td><td>折中</td></tr><tr><td>14×14</td><td>196</td><td>细节保留最多</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：32² = 1,024，16² = 256，14² = 196。每块越大，压进一个向量的内容越杂。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：注意力成本跟着涨</div>
+          <table><tr><th>项</th><th>patch 16</th><th>patch 14</th><th>倍数</th></tr><tr><td>token 数</td><td>196</td><td>256</td><td>1.31</td></tr><tr><td>注意力分数</td><td>196² = 38,416</td><td>256² = 65,536</td><td><strong>1.71</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：256² ÷ 196² = 1.71。token 多 31%，两两比较多 71%。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有取舍 → patch 16 是精度与成本的折中；OCR、小字用 14，粗分类可以用 32；没有 → 以为「越细越好」，忽略 token 与注意力成本按平方涨。选 patch 前先看任务：目标里最小的字或线占多少像素？</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','50-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','50-4')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-50-4" class="llm-section"><button class="llm-btn" onclick="startChat('50-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="50-4"><div class="chat-toolbar"><button onclick="copyChat('50-4')">📋 复制对话</button><button onclick="clearChat('50-4')">🗑 清空</button><button onclick="stopLLM('50-4')" id="stop-btn-50-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('50-4')" id="regenerate-btn-50-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="50-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「patch 大小怎么选」有疑问？比如「32×32 到底丢什么」「OCR 该用多大的 patch」？<br><br>告诉我你的任务和图片尺寸，我帮你算 token 与注意力成本。</div></div><div class="chat-input-row"><textarea data-input="50-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('50-4')}" rows="1" placeholder="例如：patch 16 和 14 差多少？"></textarea><button onclick="sendLLM('50-4')">发送</button></div></div></div>
+      <div id="tab-qna-50-4" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('50-4')">🔄 换一批</button></div><div class="qna-list" data-qna="50-4"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 5 ============ -->
+  <div class="card" data-card="50-5">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">固定 224 的切法遇到一张 4000×3000 的扫描件，整张缩到 224 后合同小字还看得清吗？为了让小字保住，工程上该怎么切？</div><div class="card-q-hint">提示：先算长边被缩了多少倍，一行 10 像素高的字还剩几像素；再想保留原尺寸要多少 token。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>动态分辨率</strong>（dynamic resolution，按原图尺寸切 patch、token 数随分辨率变）：Qwen2-VL 用 675M 参数的 ViT，patch 14×14，再 <strong>2×2 合并</strong>，一个视觉 token 等效覆盖 <strong>28×28</strong> 像素；224×224 图被压成 64+2 = <strong>66 token</strong>（arXiv:2409.12191 §2.1）。<strong>LLaVA-NeXT</strong> 则把图切成网格块，再配一张全局缩略图（官方博客 2024-01-30）。</div>
+      <div class="content-section"><p>上一张在固定 224 里调 patch 大小，这一张换问题：能不能不把整张图压成 224？</p><p>把 4000 的长边缩到 224，缩了 17.9 倍，原本 10 像素高的字只剩 0.56 像素，<strong>必然糊掉</strong>。动态分辨率保留原图尺寸，token 数随分辨率涨。<strong>就像</strong>把整张报纸先缩成邮票、再怪自己看不清标题——信息在缩放那一步就没了。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第五笔账：4K 扫描件，缩还是切</div>
+        <div class="step"><div class="step-title">Step 1：缩到 224 会损失多少</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>长边 4000 → 224</td><td>4000 ÷ 224</td><td><strong>17.9 倍</strong></td></tr><tr><td>短边 3000（等比）</td><td>3000 ÷ 17.86</td><td>约 168px</td></tr><tr><td>10px 高的字</td><td>10 ÷ 17.86</td><td>约 <strong>0.56px</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：4000÷224 ≈ 17.86，等比缩放后短边 3000÷17.86 ≈ 168px；10÷17.86 ≈ 0.56px。若强行拉成 224×224，短边要缩 13.4 倍，10px 字约 0.75px——两种口径都看不清。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：保留原尺寸要切多少格</div>
+          <table><tr><th>量</th><th>算式</th><th>结果</th></tr><tr><td>横向格数</td><td>⌈4000 ÷ 28⌉</td><td>143</td></tr><tr><td>纵向格数</td><td>⌈3000 ÷ 28⌉</td><td>108</td></tr><tr><td>等效 token 数</td><td>143 × 108</td><td><strong>15,444</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：4000÷28 = 142.86 → 143，3000÷28 = 107.14 → 108，143×108 = 15,444。28×28 已是一个 token 覆盖的像素面积。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：为什么不再除以 4</div>
+          <table><tr><th>项</th><th>说明</th><th>结果</th></tr><tr><td>28×28 的含义</td><td>已含 2×2 合并后的 token 覆盖面积</td><td>1 格 = 1 token</td></tr><tr><td>4K token</td><td>143 × 108</td><td><strong>15,444</strong></td></tr><tr><td>对照缩到 224</td><td>224 ÷ 28 = 8</td><td>8² = 64，加 2 个特殊 token = 66</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：15,444÷66 ≈ 234。28×28 已是合并后的等效面积，不能再除一次 4。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：LLaVA-NeXT 的切块做法</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>网格块</td><td>2 × 2</td><td>4 块</td></tr><tr><td>全局缩略图</td><td>—</td><td>1 张</td></tr><tr><td>总 token（336px 每块 576）</td><td>(4 + 1) × 576</td><td><strong>2,880</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：5×576 = 2,880。官方博客给出的网格配置是 {2×2, 1×{2,3,4}, {2,3,4}×1}，另加一张全局图。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有动态分辨率 / 切块 → 小字保住，token 随分辨率涨；没有 → 省 token 但细节先死。判据：任务依赖小字、细线、版面（合同、发票、表格）就该上动态分辨率；只判断「有没有猫」，224 的 66 token 足够。切法不是越贵越好，而是<strong>按目标里最小可辨元素</strong>反推分辨率。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','50-5')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','50-5')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-50-5" class="llm-section"><button class="llm-btn" onclick="startChat('50-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="50-5"><div class="chat-toolbar"><button onclick="copyChat('50-5')">📋 复制对话</button><button onclick="clearChat('50-5')">🗑 清空</button><button onclick="stopLLM('50-5')" id="stop-btn-50-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('50-5')" id="regenerate-btn-50-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="50-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「动态分辨率」有疑问？比如「Qwen2-VL 的 66 token 怎么来的」「切块和缩略图各管什么」？<br><br>把你的扫描件尺寸发我，我帮你算缩到 224 和保留原图各要多少 token。</div></div><div class="chat-input-row"><textarea data-input="50-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('50-5')}" rows="1" placeholder="例如：4000×3000 的图该切还是该缩？"></textarea><button onclick="sendLLM('50-5')">发送</button></div></div></div>
+      <div id="tab-qna-50-5" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('50-5')">🔄 换一批</button></div><div class="qna-list" data-qna="50-5"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 6 ============ -->
+  <div class="card" data-card="50-6">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">一张 4000×3000 的扫描件按 28×28 的等效 patch 切，最后要占多少 token？和一篇 1000 字的文章比，谁更占上下文？</div><div class="card-q-hint">提示：先算能切多少个格子，再按 2×2 合并除以 4；1000 汉字约 1,500 token。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>视觉 token 和文本 token 共用<strong>同一个上下文预算</strong>：图占得多，能放的历史、工具返回、输出就越少。Qwen2-VL 用 2×2 合并做<strong>视觉 token 压缩</strong>，把 token 压到四分之一（arXiv:2409.12191）；一张 336px 图在 LLaVA 口径下是 576 token。</div>
+      <div class="content-section"><p>上一张看到动态分辨率把 4K 图切成上万格，这一张把它换算成账单。</p><p><strong>因为</strong>窗口是固定的，视觉 token 每多一个，文字就少一个位置。<strong>就像</strong>手机存储——照片越清晰，能存的张数越少。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第六笔账：一张 4K 图顶几篇文章</div>
+        <div class="step"><div class="step-title">Step 1：先算等效 patch 数</div>
+          <table><tr><th>量</th><th>算式</th><th>结果</th></tr><tr><td>横向</td><td>⌈4000 ÷ 28⌉</td><td>143</td></tr><tr><td>纵向</td><td>⌈3000 ÷ 28⌉</td><td>108</td></tr><tr><td>合计</td><td>143 × 108</td><td><strong>15,444</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：143×108 = 15,444。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：28×28 已是 token 面积</div>
+          <table><tr><th>项</th><th>说明</th><th>结果</th></tr><tr><td>一个 token 覆盖</td><td>28×28 像素（ViT 14×14 + 2×2 合并）</td><td>1 格 = 1 token</td></tr><tr><td>4K token</td><td>143 × 108</td><td><strong>15,444</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：143×108 = 15,444。28×28 已经包含 2×2 合并，不能再除 4。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：和千字文比</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>1000 汉字</td><td>1000 × 1.5</td><td>1,500 token</td></tr><tr><td>一张 4K 图</td><td>15,444 ÷ 1,500</td><td><strong>10.3 篇</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：15,444÷1,500 ≈ 10.3。一张扫描件顶十篇千字文。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：换成 336px 小图呢</div>
+          <table><tr><th>口径</th><th>token</th><th>相当于千字文</th></tr><tr><td>336px（LLaVA 14px patch）</td><td>24² = 576</td><td>576 ÷ 1,500 ≈ <strong>0.38 篇</strong></td></tr><tr><td>336px（Qwen 28×28 等效）</td><td>12² = 144，加 2 = 146</td><td>146 ÷ 1,500 ≈ 0.10 篇</td></tr><tr><td>4K 扫描件（Qwen 28×28）</td><td>15,444</td><td>10.3 篇</td></tr><tr><td>同口径倍数（4K ÷ 336px Qwen）</td><td>15,444 ÷ 146</td><td><strong>105.8 倍</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：12² = 144，144+2 = 146；15,444÷146 ≈ 105.8。跨模型只比同口径：576 与 15,444 不是同一个编码器，不能直接相除。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有动态分辨率 → 4K 扫描件 15,444 token，小字保住，但一张图顶 10.3 篇千字文；没有 → 缩到 224 只要 66 token，字却看不清。「切得细」不是免费：分辨率翻倍，token 翻 4 倍。第 51 课接着算：VLM 怎么把这上万个视觉 token 压下去，编码器、投影层、语言模型又怎么组装。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','50-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','50-6')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-50-6" class="llm-section"><button class="llm-btn" onclick="startChat('50-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="50-6"><div class="chat-toolbar"><button onclick="copyChat('50-6')">📋 复制对话</button><button onclick="clearChat('50-6')">🗑 清空</button><button onclick="stopLLM('50-6')" id="stop-btn-50-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('50-6')" id="regenerate-btn-50-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="50-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「一张图多贵」有疑问？比如「3,861 token 怎么算的」「4K 图能不能压到 1,000 token 以内」？<br><br>把你的图片尺寸发我，我按 28×28 等效口径帮你算。</div></div><div class="chat-input-row"><textarea data-input="50-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('50-6')}" rows="1" placeholder="例如：一张 4K 扫描件到底值多少 token？"></textarea><button onclick="sendLLM('50-6')">发送</button></div></div></div>
+      <div id="tab-qna-50-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('50-6')">🔄 换一批</button></div><div class="qna-list" data-qna="50-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <div class="footer-nav">
+    <p style="font-size:14px;">第 50 课完成 · patch、分辨率与 token 的乘法关系</p>
+    <a href="#" onclick="switchLesson(49);return false;">← 上一课：多模态为什么难</a>
+    <a href="#" onclick="switchLesson(51);return false;">下一课：VLM 怎么组装 →</a>
+  </div></div>

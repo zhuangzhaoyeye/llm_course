@@ -40,7 +40,7 @@
         <div class="roadmap-arrow">↓</div>
         <div class="roadmap-node">
           <span class="rn-num">6</span>
-          <span class="rn-text"><strong>KV Cache（把已算过的键和值缓存下来，避免每步重算）：生成时别重算</strong> — 因为 Causal Mask 让旧 token 的 K/V 不会随新 token 改变，所以每一步都可以复用已算过的 <b class="rn-key">每个 head 一组 K/V</b>，不必重算；KV Cache 大小 = 2 × 层数 × KV 头数 × d_k × 序列长 × 每个数的字节数</span>
+          <span class="rn-text"><strong>【支链·缓存】KV Cache（把已算过的键和值缓存下来，避免每步重算）：生成时别重算</strong> — 因为 Causal Mask 让旧 token 的 K/V 不会随新 token 改变，所以每一步都可以复用已算过的 <b class="rn-key">每个 head 一组 K/V</b>，不必重算；KV Cache 大小 = 2 × 层数 × KV 头数 × d_k × 序列长 × 每个数的字节数</span>
         </div>
       </div>
     </div>

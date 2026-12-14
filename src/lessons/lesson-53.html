@@ -1,0 +1,229 @@
+<div class="main-container">
+
+
+  <div class="lesson-intro">
+    <h2>第 53 课：长上下文怎么跑得动</h2>
+    <p class="subtitle">上一课讲「能用多长」，这一课讲「跑不跑得动」。长上下文有两笔账：<strong>注意力是 n²</strong>，<strong>KV Cache（键值缓存）是线性但基数很大</strong>。这一课先算清这两笔，再看四类工程手段——切、省、管、分——各切哪一笔。</p>
+
+    <div class="lesson-goal">
+      <div class="goal-label">🎯 学完这 6 步你将能够：</div>
+      <div class="goal-text">① 算出 n² 注意力与 1M 上下文的 KV 显存<br>② 说清 FlashAttention（精确注意力）为什么「精确但更快」<br>③ 用「切 / 省 / 管 / 分」四类手段组合出可行方案</div>
+    </div>
+
+    <div class="roadmap">
+      <div class="roadmap-title">🗺 本节推理链（6 步：注意力 n² → KV 线性 → 精确加速 → 切多卡 → 压小 KV → 组合）</div>
+      <div class="roadmap-flow">
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">长上下文跑不动，必须先量瓶颈：<b class="rn-key">attention</b> 是 n²，显存是另一笔账，两笔要分开算。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">128K 的 <b class="rn-key">tokens</b> 注意力分数是 131,072² ≈ 1.72×10¹⁰，比 8K 的 6.71×10⁷ 多 256 倍，所以总 FLOPs 不会因加卡减少，只能分摊或缩短时间。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">KV Cache 按第 15 课口径 0.3125 MiB/token，1M 就是 320 GiB，所以单张 H100 80 GB 装不下。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">先别改算法：<b class="rn-key">FlashAttention</b> 靠分块减少 HBM 读写，精确、不降 FLOPs，所以能加速但不减账。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">单卡放不下，于是把序列切到多卡：Ring Attention 让 KV 块沿环传递，每卡显存 O(s/N)，上下文随卡数线性扩。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">于是也可以直接把 KV 压小：MLA（多头潜注意力）把每个 <b class="rn-key">token</b> 的 KV 压成低秩潜向量，KV 降 93.3%；最后按瓶颈组合切、省、管、分，而不是堆一种手段。</span></div>
+      </div>
+    </div>
+
+    <div class="meta-tags"><span class="meta-tag">FlashAttention（精确注意力）</span><span class="meta-tag">Ring Attention</span><span class="meta-tag">MLA（多头潜注意力）</span><span class="meta-tag">KV Cache</span><span class="meta-tag">序列并行</span><span class="meta-tag">算术强度</span></div>
+  </div>
+
+  <!-- ============ CARD 1 ============ -->
+  <div class="card" data-card="53-1">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">128K 上下文的注意力，到底要算多少次两两比较？为什么说长度翻 32 倍，算力要翻 1024 倍？</div><div class="card-q-hint">提示：每个 token 要和所有 token 比一次，总数是 n×n；先算 8K 的，再算 128K 的。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>自注意力的核心是每个 token 和所有 token 算一个分数，所以分数总数是 <strong>n²</strong>（n 为序列长度）。这条平方关系在第 1、15 课都出现过；长上下文把它放大到工程级：8K 到 128K 是 16 倍长度，分数却是 256 倍。</div>
+      <div class="content-section"><p>上一课把「有效长度」量出来了，这一课算跑起来的代价。</p><p><strong>因为</strong>注意力（attention）要对每一对 token 算分数，长度翻倍，两两组合就翻四倍。<strong>就像</strong>一个房间里每个人都要和所有人握手：人数翻倍，握手次数不是翻倍，而是四倍。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第一笔账：n² 到底多大</div>
+        <div class="step"><div class="step-title">Step 1：8K 的分数数</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>序列长度</td><td>—</td><td>8,192</td></tr><tr><td>两两分数</td><td>8,192²</td><td><strong>6.71×10⁷</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：8,192² = 67,108,864 ≈ 6.71×10⁷。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：128K 的分数数</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>序列长度</td><td>—</td><td>131,072</td></tr><tr><td>两两分数</td><td>131,072²</td><td><strong>1.72×10¹⁰</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：131,072² = 17,179,869,184 ≈ 1.72×10¹⁰。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：翻了多少倍</div>
+          <table><tr><th>项</th><th>算式</th><th>倍数</th></tr><tr><td>长度</td><td>131,072 ÷ 8,192</td><td>16×</td></tr><tr><td>分数</td><td>16²</td><td><strong>256×</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：16² = 256。长度 ×16，两两比较 ×256。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：长度 ×32 呢</div>
+          <table><tr><th>长度</th><th>分数</th><th>相对 8K</th></tr><tr><td>8K</td><td>6.71×10⁷</td><td>1×</td></tr><tr><td>256K</td><td>6.87×10¹⁰</td><td><strong>1,024×</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：32² = 1,024。这就是「长度 ×32 → 算力 ×1024」的由来。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有平方关系 → 长上下文的算力不是线性涨，而是按长度平方涨；没有意识到 → 以为「加几张卡就能跑 1M」，实际两两比较先爆炸。算力侧的 256 倍，是后面所有加速手段要面对的第一笔账。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','53-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','53-1')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-53-1" class="llm-section"><button class="llm-btn" onclick="startChat('53-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="53-1"><div class="chat-toolbar"><button onclick="copyChat('53-1')">📋 复制对话</button><button onclick="clearChat('53-1')">🗑 清空</button><button onclick="stopLLM('53-1')" id="stop-btn-53-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('53-1')" id="regenerate-btn-53-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="53-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「n² 注意力」有疑问？比如「128K 到底是多少次比较」「为什么长度 ×32 算力 ×1024」？<br><br>告诉我你的序列长度，我帮你算分数数。</div></div><div class="chat-input-row"><textarea data-input="53-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('53-1')}" rows="1" placeholder="例如：128K 的注意力贵多少？"></textarea><button onclick="sendLLM('53-1')">发送</button></div></div></div>
+      <div id="tab-qna-53-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('53-1')">🔄 换一批</button></div><div class="qna-list" data-qna="53-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 2 ============ -->
+  <div class="card" data-card="53-2">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">KV Cache 在 1M 上下文下有多大？一张 H100 80 GB 够不够装，需要几张卡？</div><div class="card-q-hint">提示：用第 15 课的每 token 口径乘上去；先算 1M，再除以 80 GB。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>第 15 课给出的 KV Cache 口径：<strong>0.3125 MiB/token</strong>（70B、80 层、8 个 KV 头、每头 128 维、fp16）。注意这个基数本身已经是 GQA（8 个 KV 头），1M tokens 就按它乘。这是 decode 阶段每多一个 token 就要多存的一份 K/V。长度越长，这份缓存线性变大。</div>
+      <div class="content-section"><p>上一张算的是「算多少次」，这一张算「存多少」。<strong>因为</strong>KV Cache 要一直留在显存里，长度每加一个 token，就多一份 K/V。<strong>就像</strong>开会时每个人都要留一份会议记录：人越多、会越长，档案柜越满。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第二笔账：KV Cache 随长度线性涨</div>
+        <div class="step"><div class="step-title">Step 1：每 token 的口径</div>
+          <table><tr><th>项</th><th>数值</th></tr><tr><td>每 token KV</td><td>0.3125 MiB</td></tr><tr><td>来源</td><td>第 15 课：70B/80 层/8 KV 头/128 维/fp16</td></tr><tr><td>换算</td><td>0.3125 × 1,024 = 320 KiB</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.3125 MiB = 320 KiB。这是每多一个 token 的固定开销。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：128K 要多少</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>128K token</td><td>131,072 × 0.3125 MiB</td><td>40,960 MiB</td></tr><tr><td>换算 GiB</td><td>40,960 ÷ 1,024</td><td><strong>40 GiB</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：131,072×0.3125 = 40,960 MiB = 40 GiB。单张 80 GB 卡勉强放得下，但还要留给权重与激活。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：1M 要多少</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>1M token</td><td>1,048,576 × 0.3125 MiB</td><td>327,680 MiB</td></tr><tr><td>换算 GiB</td><td>327,680 ÷ 1,024</td><td><strong>320 GiB</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：1,048,576×0.3125 = 327,680 MiB = 320 GiB。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：需要几张 H100</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>H100 显存</td><td>—</td><td>80 GB</td></tr><tr><td>只装 KV（GiB→GB）</td><td>343.6 ÷ 80</td><td><strong>5 张</strong></td></tr><tr><td>70B fp16 权重</td><td>约 140 GB</td><td>已超 80 GB</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：320 GiB = 343.6 GB，343.6÷80 = 4.29 → 5 张（仅 KV）。再加上 70B fp16 权重约 140 GB，整模型不可能单卡跑。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有 KV Cache 账 → 1M 上下文至少 320 GiB，单卡放不下；没有 → 以为「上下文是免费的」，结果显存先爆。KV 是线性账，但基数大：128K 40 GiB，1M 320 GiB，长度 ×8、显存 ×8。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','53-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','53-2')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-53-2" class="llm-section"><button class="llm-btn" onclick="startChat('53-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="53-2"><div class="chat-toolbar"><button onclick="copyChat('53-2')">📋 复制对话</button><button onclick="clearChat('53-2')">🗑 清空</button><button onclick="stopLLM('53-2')" id="stop-btn-53-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('53-2')" id="regenerate-btn-53-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="53-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「KV Cache 显存」有疑问？比如「1M 为什么是 320 GiB」「80 GB 卡能放多少 token」？<br><br>告诉我模型配置与长度，我帮你算。</div></div><div class="chat-input-row"><textarea data-input="53-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('53-2')}" rows="1" placeholder="例如：1M 上下文要几张卡？"></textarea><button onclick="sendLLM('53-2')">发送</button></div></div></div>
+      <div id="tab-qna-53-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('53-2')">🔄 换一批</button></div><div class="qna-list" data-qna="53-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 3 ============ -->
+  <div class="card" data-card="53-3">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">FlashAttention 让注意力快了很多，它是不是一个近似算法？它到底减少了什么、又没减少什么？</div><div class="card-q-hint">提示：想 GPU 的显存带宽和算力哪个更先成为瓶颈；再看它是把整张分数矩阵搬来搬去，还是分块算。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>FlashAttention</strong>（Dao 等，2022，arXiv:2205.14135）是 <strong>IO-aware（知道数据搬运代价）的精确注意力</strong>：它把 Q/K/V 分块搬进片上 SRAM（片上缓存）计算，减少 HBM（高带宽显存）读写，但<strong>不减少 FLOPs（浮点运算次数）、不做近似</strong>（摘要原文 “exact attention”）。</div>
+      <div class="content-section"><p>上一张算完显存，这一张看第一种手段：不改数学，只改数据搬运。</p><p><strong>因为</strong>GPU 的算力往往不是先被 FLOPs 卡住，而是被 HBM 读写卡住。标准注意力要把 n² 的分数矩阵写回显存再读出来，FlashAttention 把它拆成块，在片上算完就丢。<strong>就像</strong>做菜时不再把每道半成品都端回仓库，而是在灶台边的小板上处理完直接下锅。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第三笔账：它省的是搬运，不是计算</div>
+        <div class="step"><div class="step-title">Step 1：标准注意力的搬运</div>
+          <table><tr><th>项</th><th>是否写回 HBM</th></tr><tr><td>n² 分数矩阵</td><td>写一次、读多次</td></tr><tr><td>中间 softmax</td><td>写回再读</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">边界：慢的根源是显存带宽，不是算力不够；FLOPs 本身不变。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：分块后</div>
+          <table><tr><th>项</th><th>标准</th><th>FlashAttention</th></tr><tr><td>分数矩阵</td><td>整块落 HBM</td><td>分块留在 SRAM</td></tr><tr><td>HBM 读写</td><td>多</td><td><strong>少</strong></td></tr><tr><td>FLOPs</td><td>n²</td><td>n²（不变）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">它是「少搬几趟」，不是「少算几项」。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：是否近似</div>
+          <table><tr><th>算法</th><th>结果</th></tr><tr><td>精确注意力</td><td>与标准注意力数值一致</td></tr><tr><td>稀疏/低秩近似</td><td>会丢信息</td></tr><tr><td>FlashAttention</td><td><strong>精确</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">依据：摘要明确 “exact attention”，没有采样或截断。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：它没解决什么</div>
+          <table><tr><th>问题</th><th>FlashAttention 解决了吗</th></tr><tr><td>HBM 读写多</td><td>是</td></tr><tr><td>n² FLOPs</td><td>否</td></tr><tr><td>KV Cache 显存大</td><td>否（要靠下一张）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：它加速注意力，但不改变复杂度，也不减少 KV 占用。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有 FlashAttention → 同样的注意力算得更快、更省显存峰值；没有 → 分数矩阵来回搬，带宽先打满。但它是精确算法，不降 FLOPs，也不解决 KV 太大——所以还要 Ring Attention 与 MLA。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','53-3')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','53-3')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-53-3" class="llm-section"><button class="llm-btn" onclick="startChat('53-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="53-3"><div class="chat-toolbar"><button onclick="copyChat('53-3')">📋 复制对话</button><button onclick="clearChat('53-3')">🗑 清空</button><button onclick="stopLLM('53-3')" id="stop-btn-53-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('53-3')" id="regenerate-btn-53-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="53-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「FlashAttention 是不是近似」有疑问？比如「它省了什么」「为什么 FLOPs 没变」？<br><br>告诉我你卡在哪一步，我用数字解释。</div></div><div class="chat-input-row"><textarea data-input="53-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('53-3')}" rows="1" placeholder="例如：FlashAttention 为什么不减少计算量？"></textarea><button onclick="sendLLM('53-3')">发送</button></div></div></div>
+      <div id="tab-qna-53-3" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('53-3')">🔄 换一批</button></div><div class="qna-list" data-qna="53-3"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 4 ============ -->
+  <div class="card" data-card="53-4">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">序列长到一张卡放不下，怎么切？第 13 课讲过张量并行，这次切的是序列，思路一样吗？</div><div class="card-q-hint">提示：把长序列按卡数切成块，每卡算自己那块；但注意力要看到全局，K/V 块怎么在卡之间传？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>Ring Attention</strong>（Liu 等，2023，arXiv:2310.01889）把长序列按卡切成块，每张卡持有一块 Q，并把 K/V 块沿环形拓扑依次传给下一张卡；通信与分块注意力计算重叠。论文报告上下文可随卡数线性扩展，且不做近似。</div>
+      <div class="content-section"><p>上一张的 FlashAttention 只加速单卡，这一张把序列切到多卡。</p><p><strong>因为</strong>每张卡只存一段序列，但注意力要看到全部 K/V，所以 K/V 块必须轮转。<strong>就像</strong>一个小组各自读一章书，再把各自的笔记按顺序传给下一个人，所有人最后都看全了六章。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第四笔账：切到 N 张卡，每卡多少</div>
+        <div class="step"><div class="step-title">Step 1：每卡显存</div>
+          <table><tr><th>卡数 N</th><th>每卡序列</th><th>每卡 KV（1M 总）</th></tr><tr><td>1</td><td>1,048,576</td><td>320 GiB</td></tr><tr><td>8</td><td>131,072</td><td><strong>40 GiB</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：1,048,576÷8 = 131,072；320÷8 = 40 GiB。每卡显存按 O(s/N) 下降。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：上下文能扩多长</div>
+          <table><tr><th>卡数</th><th>可支持长度</th></tr><tr><td>1</td><td>128K</td></tr><tr><td>8</td><td><strong>1M</strong></td></tr><tr><td>16</td><td>2M</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：128K×8 = 1M；128K×16 = 2M。长度随卡数线性扩。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：通信怎么藏</div>
+          <table><tr><th>做法</th><th>效果</th></tr><tr><td>K/V 块环形传递</td><td>每卡轮流看到全局</td></tr><tr><td>与计算重叠</td><td>通信不额外等</td></tr><tr><td>不做近似</td><td>结果与单卡一致</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">依据：论文强调 blockwise 计算与 KV 通信重叠，不引入近似。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：它没解决什么</div>
+          <table><tr><th>问题</th><th>Ring Attention</th></tr><tr><td>单卡放不下</td><td>解决</td></tr><tr><td>总 FLOPs n²</td><td><strong>不变</strong></td></tr><tr><td>总 KV 量</td><td>不变，只是分摊</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">边界：切卡解决「放不下」，不解决「算得多」与「存得多」。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有 Ring Attention → 1M 序列切到 8 张卡，每卡 40 GiB，能跑；没有 → 单卡 320 GiB 直接出局。它把显存问题变成分布式问题，但总算力与总 KV 没变，所以还要 MLA 这类「省」的手段。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','53-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','53-4')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-53-4" class="llm-section"><button class="llm-btn" onclick="startChat('53-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="53-4"><div class="chat-toolbar"><button onclick="copyChat('53-4')">📋 复制对话</button><button onclick="clearChat('53-4')">🗑 清空</button><button onclick="stopLLM('53-4')" id="stop-btn-53-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('53-4')" id="regenerate-btn-53-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="53-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「Ring Attention」有疑问？比如「K/V 怎么轮转」「切卡后总算力变了吗」？<br><br>告诉我卡数与长度，我帮你算每卡显存。</div></div><div class="chat-input-row"><textarea data-input="53-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('53-4')}" rows="1" placeholder="例如：8 张卡能跑多长？"></textarea><button onclick="sendLLM('53-4')">发送</button></div></div></div>
+      <div id="tab-qna-53-4" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('53-4')">🔄 换一批</button></div><div class="qna-list" data-qna="53-4"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 5 ============ -->
+  <div class="card" data-card="53-5">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">除了切卡，能不能直接把 KV 变小？第 3 课的 GQA（分组查询注意力）已经共享 K/V 了，还能再往前一步吗？</div><div class="card-q-hint">提示：GQA 是多个 Q 头共享一组 K/V；如果连 K/V 本身都压成一个低维向量，能省多少？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>MLA</strong>（Multi-head Latent Attention，DeepSeek-V2，arXiv:2405.04434）把 K/V 压成<strong>低秩潜向量</strong>再缓存，而不是每个头各存一份完整 K/V。论文报告：相比 DeepSeek 67B，<strong>部署口径 KV Cache 减少 93.3%</strong>（含 FP8 权重与 6-bit KV 量化），最大生成吞吐 <strong>5.76 倍</strong>；同精度下 MLA 对 67B 约 <strong>−82.2%</strong>（剩 17.76%）。</div>
+      <div class="content-section"><p>上一张把 KV 分摊到多卡，这一张直接把每 token 的 KV 变小。<strong>因为</strong>GQA（分组查询注意力）只是让多个 Q 头共享 K/V，份额还在；MLA 把 K/V 压成潜向量，存的是压缩后的表示。<strong>就像</strong>不把整本书复印给每个人，只存一份索引，需要时再展开。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第五笔账：MLA 省多少</div>
+        <div class="step"><div class="step-title">Step 1：原口径与压缩后</div>
+          <table><tr><th>项</th><th>每 token</th><th>1M 总量</th></tr><tr><td>原 KV（第 15 课口径）</td><td>0.3125 MiB</td><td>320 GiB</td></tr><tr><td>MLA 同精度（剩 17.76%）</td><td>约 0.0555 MiB</td><td><strong>56.8 GiB</strong></td></tr><tr><td>MLA 部署口径（含 6-bit 量化，剩 6.7%）</td><td>约 0.0209 MiB</td><td>21.4 GiB</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：100%−82.2% = 17.76%，320×17.76% ≈ 56.8 GiB（同精度）；部署口径剩 6.7%，320×6.7% ≈ 21.4 GiB。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：和 GQA 比</div>
+          <table><tr><th>方案</th><th>KV 怎么存</th><th>相对量</th></tr><tr><td>MHA</td><td>每头一份 K/V</td><td>100%</td></tr><tr><td>GQA</td><td>多 Q 头共享一组 K/V</td><td>按组数减少</td></tr><tr><td>MLA</td><td>低秩潜向量</td><td><strong>17.76%（同精度）</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：GQA 减「份数」，MLA 减「每份的维度」，两者可以叠加。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：吞吐收益</div>
+          <table><tr><th>指标</th><th>相对 DeepSeek 67B</th></tr><tr><td>KV Cache</td><td>−93.3%</td></tr><tr><td>最大生成吞吐</td><td><strong>5.76×</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">依据：DeepSeek-V2 摘要的两个读数。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：代价是什么</div>
+          <table><tr><th>代价</th><th>说明</th></tr><tr><td>额外投影计算</td><td>压缩/解压要算</td></tr><tr><td>实现复杂</td><td>训练与推理都要改</td></tr><tr><td>不是免费午餐</td><td>省显存换计算</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：显存瓶颈时 MLA 很值；算力已经很紧时，要先算额外投影的成本。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有 MLA → 1M 的 KV 从 320 GiB 降到约 56.8 GiB（同精度）；没有 → 只能靠切卡分摊。注意 56.8 GiB 只是 KV，70B fp16 权重还要约 140 GB，整模型仍需多卡或量化。它是「省」的手段：不改 n² 注意力，但直接把 KV 基数打下来。省显存与加计算之间，要按瓶颈选。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','53-5')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','53-5')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-53-5" class="llm-section"><button class="llm-btn" onclick="startChat('53-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="53-5"><div class="chat-toolbar"><button onclick="copyChat('53-5')">📋 复制对话</button><button onclick="clearChat('53-5')">🗑 清空</button><button onclick="stopLLM('53-5')" id="stop-btn-53-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('53-5')" id="regenerate-btn-53-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="53-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「MLA 怎么压 KV」有疑问？比如「93.3% 怎么算」「和 GQA 差在哪」？<br><br>告诉我你的模型配置，我帮你算压缩后的显存。</div></div><div class="chat-input-row"><textarea data-input="53-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('53-5')}" rows="1" placeholder="例如：MLA 能省多少显存？"></textarea><button onclick="sendLLM('53-5')">发送</button></div></div></div>
+      <div id="tab-qna-53-5" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('53-5')">🔄 换一批</button></div><div class="qna-list" data-qna="53-5"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 6 ============ -->
+  <div class="card" data-card="53-6">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">切、省、换——这些手段在线上到底怎么组合？为什么不能只堆一种？</div><div class="card-q-hint">提示：先想 prefill 和 decode 是两种负载；再想瓶颈在算力还是显存，刀的落点不一样。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>长上下文线上通常同时用四种手段：<strong>切</strong>（Ring/CP 把序列分到多卡）、<strong>省</strong>（MLA/GQA 压 KV）、<strong>管</strong>（PagedAttention（分页注意力）管显存碎片，第 18 课）、<strong>分</strong>（prefill/decode 分离）。选择依据不是「谁先进」，而是「瓶颈在哪」。</div>
+      <div class="content-section"><p>上一张把 KV 压小，这一张收口：这些手段怎么拼。</p><p><strong>因为</strong>prefill 是算力密集（长序列矩阵乘），decode 是显存带宽密集（逐 token 读 KV）。<strong>所以</strong>先量瓶颈，再选刀：算力紧就少搬/分块，显存紧就压缩/切卡。<strong>就像</strong>堵车先看是路太窄还是车太多——拓宽和限流不是同一个动作。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第六笔账：按瓶颈组合</div>
+        <div class="step"><div class="step-title">Step 1：两种负载的瓶颈</div>
+          <table><tr><th>阶段</th><th>主要瓶颈</th><th>优先手段</th></tr><tr><td>prefill</td><td>算力 / HBM 读写</td><td>FlashAttention、序列并行</td></tr><tr><td>decode</td><td>KV 显存 / 带宽</td><td>MLA/GQA、PagedAttention</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：先看时间花在 prefill 还是 decode，再决定先动哪把刀。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：组合后的 1M 账</div>
+          <table><tr><th>方案</th><th>KV 总量</th><th>每卡</th></tr><tr><td>原始</td><td>320 GiB</td><td>单卡放不下</td></tr><tr><td>MLA 同精度</td><td>56.8 GiB</td><td>单卡 KV 可放</td></tr><tr><td>MLA 部署量化</td><td>21.4 GiB</td><td>单卡 KV 可放</td></tr><tr><td>Ring 8 卡</td><td>320 GiB</td><td>40 GiB/卡</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：320÷8=40；320×17.76%≈56.8；56.8÷8≈7.1 GiB/卡。切与省可叠加，顺序对显存等价。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：组合的优先级</div>
+          <table><tr><th>顺序</th><th>动作</th><th>解决</th></tr><tr><td>1</td><td>量瓶颈</td><td>算力还是显存</td></tr><tr><td>2</td><td>切序列 / 省 KV</td><td>按权重与通信决定先后</td></tr><tr><td>3</td><td>省 KV / 管碎片</td><td>基数与利用率</td></tr><tr><td>4</td><td>管碎片 / 分离</td><td>利用率与尾延迟</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：压缩与切卡的显存结果可交换；按权重、激活、通信瓶颈决定先后，不要固定顺序。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：不要只堆一种</div>
+          <table><tr><th>只做</th><th>结果</th></tr><tr><td>只加卡</td><td>总算力不降，成本线性涨</td></tr><tr><td>只压缩</td><td>单卡仍可能放不下超长序列</td></tr><tr><td>只换算法</td><td>不解决 KV 基数</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：切、省、管、分各治一段，组合才覆盖完整瓶颈。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有组合 → 1M 上下文可以压 KV（同精度 56.8 GiB）再切卡（7.1 GiB/卡），还能管碎片与分离负载；只堆一种 → 成本或显存总有一头爆。第 54 课把这条预算思路用到多模态与 RAG（检索增强生成）的选型上。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','53-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','53-6')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-53-6" class="llm-section"><button class="llm-btn" onclick="startChat('53-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="53-6"><div class="chat-toolbar"><button onclick="copyChat('53-6')">📋 复制对话</button><button onclick="clearChat('53-6')">🗑 清空</button><button onclick="stopLLM('53-6')" id="stop-btn-53-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('53-6')" id="regenerate-btn-53-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="53-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「切/省/换怎么组合」有疑问？比如「先加卡还是先压缩」「prefill 和 decode 为什么要分开」？<br><br>告诉我你的瓶颈，我帮你排优先级。</div></div><div class="chat-input-row"><textarea data-input="53-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('53-6')}" rows="1" placeholder="例如：1M 上下文该怎么配？"></textarea><button onclick="sendLLM('53-6')">发送</button></div></div></div>
+      <div id="tab-qna-53-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('53-6')">🔄 换一批</button></div><div class="qna-list" data-qna="53-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <div class="footer-nav">
+    <p style="font-size:14px;">第 53 课完成 · 注意力加速与 KV 账</p>
+    <a href="#" onclick="switchLesson(52);return false;">← 上一课：长上下文为什么难</a>
+    <a href="#" onclick="switchLesson(54);return false;">下一课：组合与选型 →</a>
+  </div></div>

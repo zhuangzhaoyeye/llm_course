@@ -12,7 +12,12 @@
  * 用法：
  *   node tools/crossscope_check.js              # 全课扫描
  *   node tools/crossscope_check.js --list       # 只列出各口径在每课的取值集合（发现用）
+ *   node tools/crossscope_check.js --selftest   # 负向自测：喂错值，证明正则没被收紧成失明
  *   exit 1 表示存在口径外取值
+ *
+ * 负向自测的存在理由（2026-11-30）：本轮为消除误配收紧了 6 条正则，
+ * 而 30-dev-rules 规定「放宽判定必须附负向自测」。--selftest 给每条口径喂一句
+ * 「口吻正常、数值错」的假句子，要求正则仍能捕获到口径外取值——否则说明收紧过了头。
  */
 const fs = require('fs');
 const path = require('path');
@@ -21,11 +26,47 @@ const ROOT = path.resolve(__dirname, '..');
 const table = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs/scope-table.json'), 'utf8'));
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/lessons/manifest.json'), 'utf8'));
 const listOnly = process.argv.includes('--list');
+const selfTest = process.argv.includes('--selftest');
 
 // 关键：先剥掉 HTML 标签再匹配。
 // 教训（本轮实测）：口径短语常被 <b>/<span> 包住（如「75 个 <b>Kaggle</b> 竞赛」），
 // 直接对原始 HTML 用正则会**失配**或**误配**——检查器失明比没有检查更糟。
 const strip = (s) => s.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
+
+// 每条口径一句假句子：措辞仿真、只有数值错。要求正则仍能捕获到该错值。
+const FAKES = {
+  'Llama 2 预训练语料量': 'Llama 2 用了 3T token 做预训练。',
+  'GPT-3 参数量': 'GPT-3 有 177B 参数。',
+  '405B 配置的并行卡数': 'Llama 3.1 405B 的推荐配置是 2048 张卡。',
+  'MLE-bench 竞赛题数': 'MLE-bench 收集了 90 个 Kaggle 竞赛。',
+  'Llama 2 7B 参数量': 'Llama 2 7B 的总参数约 6.9B。',
+  '7B 全参微调训练状态显存': '7B 全参微调需要 96 GB 显存。',
+  'H100 SXM 显存': 'H100 SXM 有 96 GB 显存。',
+  'H100 SXM 显存带宽': 'H100 SXM 的带宽是 8 TB/s。',
+  'Llama 2 70B 层数': 'Llama 2 70B 有 96 层。',
+  'ToT 在 Game of 24 的准确率': 'ToT（b = 5，每步留 5 条）在 Game of 24 上做到 60% 的成功率。',
+  'InstructGPT 1.3B 与 175B 的偏好对比': '1.3B 的 PPO 模型在偏好上胜过 200B 的 GPT-3。',
+  '多智能体相对普通对话的 token 倍数': '多智能体比普通对话多消耗 30× 的 token。',
+};
+
+if (selfTest) {
+  let pass = 0;
+  const miss = [];
+  for (const sc of table.scopes) {
+    const fake = FAKES[sc.name];
+    if (!fake) { miss.push(`「${sc.name}」缺假句子`); continue; }
+    const re = new RegExp(sc.re, 'g');
+    const s = strip(fake);
+    let m; const vals = [];
+    while ((m = re.exec(s)) !== null) vals.push(m[1]);
+    const caught = vals.some((v) => v && !sc.allowed.includes(v));
+    console.log(`${caught ? 'CATCH' : 'MISS '}  ${sc.name}  → [${vals.join(',')}]`);
+    caught ? pass++ : miss.push(sc.name);
+  }
+  console.log(`\n=== 负向自测 ===\n  ${pass}/${table.scopes.length} 命中，${miss.length} 条失明`);
+  miss.forEach((x) => console.log('  [失明] ' + x));
+  process.exit(miss.length ? 1 : 0);
+}
 
 const fail = [];
 for (const sc of table.scopes) {

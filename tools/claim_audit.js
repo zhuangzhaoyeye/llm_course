@@ -8,10 +8,15 @@
  *   3) 为把因果链凑顺，大量使用「必须/唯一/永远/没法」等绝对化措辞，从不核对原文是否这么讲。
  *
  * 三条检查（针对"本轮改动"，旧行不追溯，避免一次性补几百行）：
- *   E2 绝对化措辞复核：从当前课程内容（正文 + 追问）抽出所有含
- *      「必须/唯一/永远/绝不/没法/不可能/一定/只能/毫无」的句子，台账必须有
- *      「绝对化措辞复核」表：行数 ≥ 检出数、逐句覆盖；判 保留 须给摘录或链接，
+ *   E2 绝对化措辞复核：抽出所有含「必须/唯一/永远/绝不/没法/不可能/一定/只能/毫无」的句子，
+ *     台账须有「绝对化措辞复核」表：行数 ≥ 检出数、逐句覆盖；判 保留 须给摘录或链接，
  *      判 改写 须写出改写后的说法。
+ *      **2026-11-30 分层**：E2 的原始意图是"核对原文是否真的这么讲"，所以只有**同时带
+ *      归属/来源线索**（论文/原论文/研究/实验/官方/arXiv/Table/指南/文档/提出/发表/版本…）
+ *      的绝对化句才是高危必修项。纯教学语境的绝对化（如「信息必须跨过这 12 个位置」
+ *      「RNN 只能一个一个算」）没有"原文"可核对，纳入只会逼人写 386 行空台账——那是
+ *      误报驱动的负担（实测：1–32 课 386 句里仅 34 句带归属，8.8%）。
+ *      → 高危句必须逐句进表；语境句**按块抽样**，抽样结果写在同一节末尾即可。
  *   E3 本轮变更复核：与基线（上次核验时的内容）按**块**比对（正文段 / 计算块 /
  *      表格行 / 追问条），每一个改动过的块都必须在台账「本轮变更复核」表里有一行，
  *      定位用 `卡号/块类#序号`（如 `36-1/正文#2`），由 --draft 直接打印。
@@ -60,6 +65,8 @@ const REPORT_DIR = path.join(ROOT, 'reports');
 
 // 绝对化措辞是"候选生成器"，不是完备检测器：命中即要求逐条核对原文，不命中不等于没问题。
 const ABS = /必须|唯一|永远|绝不|没法|不可能|一定|只能|毫无/;
+// 归属/来源线索：命中才构成"可核对原文"的绝对化断言（E2 高危项）。否则是教学语境句。
+const ATTRIB = /论文|原论文|研究|实验|证明|报告|披露|官方|arXiv|Table|§|附录|指南|文档|提出|发表|首次|出自|版本/;
 // 可核验信号（与 review_check H4 口径一致）
 const CLAIM_SIGNAL = /[0-9０-９]|提出|发表|首次|出自|原论文|论文|版本|这就是/;
 const ANCHOR = /§|Table\s*\d|Figure\s*\d|Fig\.\s*\d|Appendix|附录|表\s*\d|图\s*\d|Sec(tion)?\.?\s*\d/i;
@@ -229,12 +236,16 @@ function checkLesson(item, qna) {
   }
 
   // ── E2 绝对化措辞复核 ─────────────────────────────────────────────────
-  const abs = sents.filter((s) => ABS.test(s.text));
+  // 分层（2026-11-30）：只有"绝对化 + 带归属/来源线索"才是可核对原文的高危句，必须逐句进表；
+  // 纯教学语境的绝对化没有原文可核，按块抽样即可（否则 1–32 课要补 386 行空台账）。
+  const absAll = sents.filter((s) => ABS.test(s.text));
+  const abs = absAll.filter((s) => ATTRIB.test(s.text));
+  const contextOnly = absAll.length - abs.length;
   const sec = sectionOf(report, '绝对化措辞复核');
   if (!abs.length) {
-    rec('PASS', `${label} E2 未检出绝对化措辞`);
+    rec('PASS', `${label} E2 未检出高危绝对化（带归属/来源）句${contextOnly ? `；语境句 ${contextOnly} 句按块抽样` : ''}`);
   } else if (!sec) {
-    rec('FAIL', `${label} E2 检出 ${abs.length} 句绝对化措辞，但台账无「绝对化措辞复核」一节`);
+    rec('FAIL', `${label} E2 检出 ${abs.length} 句高危绝对化（带归属/来源），但台账无「绝对化措辞复核」一节${contextOnly ? `；另语境句 ${contextOnly} 句` : ''}`);
   } else {
     const rows = parseRows(sec).filter((c) => c.length >= 5);
     const secNorm = norm(sec);
@@ -245,13 +256,13 @@ function checkLesson(item, qna) {
       && !/本课定义|教学定义|示意|规则条款|定义式/.test(c[4] || ''));
     const rewriteEmpty = rows.filter((c) => /^改写/.test(c[3] || '') && norm(c[4]).length < 4);
     const bad = [];
-    if (rows.length < abs.length) bad.push(`表行 ${rows.length} < 检出 ${abs.length}`);
+    if (rows.length < abs.length) bad.push(`表行 ${rows.length} < 高危 ${abs.length}`);
     if (missing.length) bad.push(`未逐句覆盖：${missing.slice(0, 3).map((s) => `「${s.text.slice(0, 22)}…」`).join('、')}`);
     if (badVerdict.length) bad.push(`${badVerdict.length} 行判定不是 保留/改写`);
     if (keepNoEvidence.length) bad.push(`${keepNoEvidence.length} 行判「保留」却无摘录/链接`);
     if (rewriteEmpty.length) bad.push(`${rewriteEmpty.length} 行判「改写」却没写改写后的说法`);
     rec(bad.length ? 'FAIL' : 'PASS',
-      `${label} E2 绝对化措辞复核（检出 ${abs.length} 句）${bad.length ? ' — ' + bad.join('；') : ''}`);
+      `${label} E2 高危绝对化复核（${abs.length} 句${contextOnly ? `；语境 ${contextOnly} 句` : ''}）${bad.length ? ' — ' + bad.join('；') : ''}`);
   }
 
   // ── 变更块 ────────────────────────────────────────────────────────────

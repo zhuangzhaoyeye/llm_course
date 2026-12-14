@@ -1,0 +1,229 @@
+<div class="main-container">
+
+
+  <div class="lesson-intro">
+    <h2>第 52 课：长上下文为什么难</h2>
+    <p class="subtitle">把上下文从 8K 撑到 128K，不是改个配置数字。这一课讲清两件事：<strong>位置编码会外推失败</strong>，以及<strong>「声称的长度」与「真能用的长度」是两回事</strong>。最后给出一套量「有效上下文」的方法。</p>
+
+    <div class="lesson-goal">
+      <div class="goal-label">🎯 学完这 6 步你将能够：</div>
+      <div class="goal-text">① 说清 RoPE（旋转位置编码）为什么在超出训练长度后会崩<br>② 对比 PI / NTK / YaRN 三类扩窗方法的代价<br>③ 用 NIAH 与 RULER 的读数判断「有效上下文」，而不是看配置数字</div>
+    </div>
+
+    <div class="roadmap">
+      <div class="roadmap-title">🗺 本节推理链（6 步：位置没见过 → 外推怎么坏 → 三类扩窗 → 标称≠有效 → 中间被忽略 → 怎么量有效长度）</div>
+      <div class="roadmap-flow">
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">要让模型读 128K，若不做插值或缩放、直接外推，<b class="rn-key">RoPE</b>（旋转位置编码）就得表示 0 到 131,071 的位置；可 8K 训练只见过 0 到 8,191，所以直接外推通常会坏。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">坏在未见过的位置让困惑度上升，因此 Position Interpolation 把 131,072 个 <b class="rn-key">token</b> 的位置线性压回 8,192 范围（÷16）。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">PI 之外还有 NTK 与 YaRN，于是要比较代价：YaRN 比此前方法省 10× <b class="rn-key">tokens</b>、2.5× 训练步，PI 约 1,000 步。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">可标称 128K 不等于能用 128K，所以要看 RULER 在多长 <b class="rn-key">token</b> 上仍达标：声称 ≥32K 的模型里只有一半在 32K 通过。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">RULER 之外，Lost in the Middle 说明中间信息会被 <b class="rn-key">attention</b> 忽略，因此信息放哪也决定效果。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">所以有效上下文要同时满足长度与位置：把「达标的最长 <b class="rn-key">token</b> 输入」写成结论（如标称 128K、假设实测 32K），而不是配置里的数字。</span></div>
+      </div>
+    </div>
+
+    <div class="meta-tags"><span class="meta-tag">位置外推</span><span class="meta-tag">RoPE（旋转位置编码）</span><span class="meta-tag">YaRN</span><span class="meta-tag">有效上下文</span><span class="meta-tag">RULER</span><span class="meta-tag">Lost in the Middle</span></div>
+  </div>
+
+  <!-- ============ CARD 1 ============ -->
+  <div class="card" data-card="52-1">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">把上下文从 8K 改到 128K，为什么不是改个配置数字就行？模型内部到底是哪一层先撑不住？</div><div class="card-q-hint">提示：回想第 3 课的 RoPE——位置是靠旋转角度编码的；训练时只见过 0 到 8,191 这些位置吗？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>RoPE</strong>（旋转位置编码，第 3 课已讲）把位置变成一个旋转角度：位置越远，角度越大。模型在预训练时只见过训练长度以内的角度；Llama 3（8B/70B）的训练上下文是 <strong>8K</strong>，所以位置 0 到 8,191 之外的角度，模型从没见过。</div>
+      <div class="content-section"><p>上一课收口了 VLM 的组装；从这一课开始换到另一半：长上下文。</p><p><strong>因为</strong>位置编码是在训练长度内学的，超出这个范围就是「没见过的角度」。<strong>就像</strong>一把尺子只刻到 8 米，你硬要量 128 米——尺子不是坏了，是刻度根本不存在。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第一笔账：8K 与 128K 差多少位置</div>
+        <div class="step"><div class="step-title">Step 1：两种上下文的位置范围</div>
+          <table><tr><th>上下文</th><th>token 数</th><th>位置范围</th></tr><tr><td>8K</td><td>8,192</td><td>0 – 8,191</td></tr><tr><td>128K</td><td>131,072</td><td>0 – 131,071</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：131,072 ÷ 8,192 = 16。128K 是 8K 的 16 倍。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：有多少位置没见过</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>总位置</td><td>131,072</td><td>131,072</td></tr><tr><td>训练见过</td><td>8,192</td><td>8,192</td></tr><tr><td>没见过的位置</td><td>131,072 − 8,192</td><td><strong>122,880</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：131,072−8,192 = 122,880。93.75% 的位置是训练分布之外的。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：旋转角度也放大 16 倍</div>
+          <table><tr><th>位置</th><th>角度倍数</th></tr><tr><td>8,191</td><td>1×</td></tr><tr><td>131,071</td><td><strong>16×</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：131,071÷8,191 ≈ 16。角度超出训练范围，模型没有学过如何解释这些旋转。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：显存账也同步涨</div>
+          <table><tr><th>项</th><th>8K</th><th>128K</th></tr><tr><td>序列长度</td><td>8,192</td><td>131,072</td></tr><tr><td>注意力分数</td><td>6.71×10⁷</td><td><strong>1.72×10¹⁰</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：8,192²=6.71×10⁷；131,072²=1.72×10¹⁰。长度 ×16，两两比较 ×256。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有训练覆盖 → 位置角度都在分布内，模型会解释；没有 → 93.75% 的位置是「没刻度的尺子」，外推必然失真。所以「改配置到 128K」只是把窗口数字改了，位置编码并没有自动学会这 16 倍的距离。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','52-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','52-1')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-52-1" class="llm-section"><button class="llm-btn" onclick="startChat('52-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="52-1"><div class="chat-toolbar"><button onclick="copyChat('52-1')">📋 复制对话</button><button onclick="clearChat('52-1')">🗑 清空</button><button onclick="stopLLM('52-1')" id="stop-btn-52-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('52-1')" id="regenerate-btn-52-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="52-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「为什么不能直接改 128K」有疑问？比如「RoPE 的角度怎么变」「没见过的位置为什么不能用」？<br><br>告诉我你的模型训练长度，我帮你算外推倍数。</div></div><div class="chat-input-row"><textarea data-input="52-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('52-1')}" rows="1" placeholder="例如：8K 模型直接开 128K 会怎样？"></textarea><button onclick="sendLLM('52-1')">发送</button></div></div></div>
+      <div id="tab-qna-52-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('52-1')">🔄 换一批</button></div><div class="qna-list" data-qna="52-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 2 ============ -->
+  <div class="card" data-card="52-2">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">「没见过那么远的位置」，具体会坏成什么样？如果只把位置「压回去」、不做大规模重训，能救回来吗？</div><div class="card-q-hint">提示：想位置超出训练范围后困惑度会怎样；再想如果把 128K 的位置等比例映射回 8K 的范围，角度会怎样。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>超出训练长度后，模型对位置的解释失真，<strong>PPL（困惑度，perplexity）急剧上升</strong>。<strong>Position Interpolation</strong>（PI，Chen 等，2023，arXiv:2306.15595）的做法不是外推，而是把位置线性<strong>压缩</strong>回训练范围：位置索引除以 16。PI 论文验证的是 <strong>2,048→32,768</strong>、1,000 步以内微调；本课把同一 16× 压缩套到 8K→128K，是<strong>类比推演</strong>，不代表论文已验证这个基数。</div>
+      <div class="content-section"><p>上一张说位置没见过会坏，这一张看坏成什么样、以及「压回去」为什么有用。</p><p><strong>因为</strong>模型只学过 0–8,191 这个 token 位置范围的角度，直接把 131,071 喂进去等于让它解释一个从未见过的旋转。<strong>就像</strong>把一本按 8 厘米行距排的书硬塞进 128 厘米的版面——字全在，但行距关系乱了。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第二笔账：PI 怎么把位置压回去</div>
+        <div class="step"><div class="step-title">Step 1：外推失败的边界</div>
+          <table><tr><th>输入位置</th><th>是否在训练分布</th><th>结果</th></tr><tr><td>0 – 8,191</td><td>是</td><td>正常</td></tr><tr><td>8,192 – 131,071</td><td>否</td><td>PPL（困惑度）上升，长文能力崩</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">边界：不是「稍微差一点」，而是超出训练范围后模型没有可依据的角度先验。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：PI 的映射</div>
+          <table><tr><th>原位置</th><th>除以 16</th><th>压缩后</th></tr><tr><td>0</td><td>0 ÷ 16</td><td>0</td></tr><tr><td>65,536</td><td>65,536 ÷ 16</td><td>4,096</td></tr><tr><td>131,071</td><td>131,071 ÷ 16</td><td><strong>8,191.9</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：131,071÷16 ≈ 8,191.9，约等于训练上限（略高 0.9）。位置都回到模型见过的范围附近。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：压缩的代价</div>
+          <table><tr><th>项</th><th>外推</th><th>PI</th></tr><tr><td>位置范围</td><td>0–131,071</td><td>0–8,191.9</td></tr><tr><td>相邻位置间隔</td><td>1</td><td><strong>1/16</strong></td></tr><tr><td>局部区分度</td><td>保留</td><td>下降</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：压缩后相邻两个 token 的角度差只有原来的 1/16，局部位置更难区分。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：微调多少步</div>
+          <table><tr><th>项</th><th>PI 论文</th><th>本课示例</th></tr><tr><td>原长度</td><td>2,048</td><td>8,192</td></tr><tr><td>目标长度</td><td>32,768</td><td>131,072</td></tr><tr><td>扩展倍数</td><td>16×</td><td>16×</td></tr><tr><td>微调步数</td><td>≤1,000</td><td>未验证</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">依据：PI 摘要写明 2,048→32,768 只需 1,000 步以内（arXiv:2306.15595）；8K→128K 同属 16×，但论文没有验证这个基数，不能把 1,000 步直接搬过来。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>直接外推 → 位置超出训练分布，PPL 上升；PI → 把所有位置压回 8K 范围，模型能用已有角度先验。代价是相邻位置更挤、局部区分度下降。PI 证明「位置可以改」，但只改位置还不够——下一张看还有哪些改法、各付多少训练成本。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','52-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','52-2')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-52-2" class="llm-section"><button class="llm-btn" onclick="startChat('52-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="52-2"><div class="chat-toolbar"><button onclick="copyChat('52-2')">📋 复制对话</button><button onclick="clearChat('52-2')">🗑 清空</button><button onclick="stopLLM('52-2')" id="stop-btn-52-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('52-2')" id="regenerate-btn-52-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="52-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「PI 怎么压位置」有疑问？比如「除以 16 为什么能救回来」「压缩后局部位置会不会混」？<br><br>告诉我原长度和目标长度，我帮你算压缩比。</div></div><div class="chat-input-row"><textarea data-input="52-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('52-2')}" rows="1" placeholder="例如：PI 为什么只需要 1,000 步？"></textarea><button onclick="sendLLM('52-2')">发送</button></div></div></div>
+      <div id="tab-qna-52-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('52-2')">🔄 换一批</button></div><div class="qna-list" data-qna="52-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 3 ============ -->
+  <div class="card" data-card="52-3">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">除了「把位置压回去」，还有哪些扩窗办法？PI、NTK、YaRN 各自付出什么训练代价，工程上该怎么选？</div><div class="card-q-hint">提示：三条路分别改的是「位置映射」「旋转频率底数」和「分段插值 + 温度」；比较时要看需要多少 token 与训练步。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>三类常见扩窗：<strong>PI</strong> 线性压缩位置（Chen 等，2023，arXiv:2306.15595）；<strong>NTK-aware</strong> 改 RoPE 的旋转频率底数，让不同频率的维度按不同比例缩放；<strong>YaRN</strong>（Peng 等，2023，arXiv:2309.00071）结合分段插值与注意力温度，论文报告比此前方法<strong>省 10× token、2.5× 训练步</strong>。</div>
+      <div class="content-section"><p>上一张看了 PI，这一张把三条路摆在一起比代价。</p><p><strong>因为</strong>三种方法改的东西不同：PI 改位置映射，NTK 改频率底数，YaRN 改分段插值并调温度。改得越细，需要的训练越少，但实现也越复杂。<strong>就像</strong>修一条路：可以整体限速（PI），也可以按车道分别限速（NTK/YaRN）——后者更贴合路况，但设计成本更高。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第三笔账：三种方法各花多少</div>
+        <div class="step"><div class="step-title">Step 1：三种方法改什么</div>
+          <table><tr><th>方法</th><th>改什么</th><th>要不要训练</th></tr><tr><td>PI</td><td>位置索引 ÷ 16</td><td>约 1,000 步</td></tr><tr><td>NTK-aware</td><td>RoPE 频率底数</td><td>通常仍需微调</td></tr><tr><td>YaRN</td><td>分段插值 + 温度</td><td>更少步数</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">依据：三者都在改 RoPE 的角度计算方式，差别在「改多少维度、怎么改」。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：YaRN 省多少</div>
+          <table><tr><th>项</th><th>相对此前方法</th></tr><tr><td>训练 token</td><td>省 <strong>10×</strong></td></tr><tr><td>训练步数</td><td>省 <strong>2.5×</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">依据：YaRN 摘要原文 “requiring 10x less tokens and 2.5x less training steps than previous methods”。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：PI 的 1,000 步是什么量级</div>
+          <table><tr><th>项</th><th>数值</th></tr><tr><td>PI 微调步数</td><td>≤ 1,000</td></tr><tr><td>目标长度</td><td>32,768</td></tr><tr><td>原长度</td><td>2,048</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：32,768÷2,048 = 16。注意口径：PI 的 1,000 步是绝对步数，YaRN 的 10×/2.5× 是相对此前方法的倍数，两者不能直接比。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：怎么选</div>
+          <table><tr><th>场景</th><th>建议</th><th>理由</th></tr><tr><td>快速验证可行性</td><td>PI</td><td>实现最简单</td></tr><tr><td>省训练预算</td><td>YaRN</td><td>10× token、2.5× 步</td></tr><tr><td>要贴合多频段</td><td>NTK / YaRN</td><td>按频率分别缩放</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：先用 PI 验证「能不能扩」，再用 YaRN 压成本；不要一上来就调最复杂的方法。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有扩窗方法 → 8K 模型能读更长输入；没有 → 超出训练长度就崩。三种方法的差别不是「谁更先进」，而是「改多细、要多少训练」。工程顺序通常是：PI 验证 → YaRN 降本 → 再按任务评测决定是否值得。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','52-3')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','52-3')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-52-3" class="llm-section"><button class="llm-btn" onclick="startChat('52-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="52-3"><div class="chat-toolbar"><button onclick="copyChat('52-3')">📋 复制对话</button><button onclick="clearChat('52-3')">🗑 清空</button><button onclick="stopLLM('52-3')" id="stop-btn-52-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('52-3')" id="regenerate-btn-52-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="52-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「PI / NTK / YaRN」有疑问？比如「三者到底差在哪」「为什么 YaRN 能省 10 倍 token」？<br><br>告诉我你的训练预算，我帮你选一条路。</div></div><div class="chat-input-row"><textarea data-input="52-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('52-3')}" rows="1" placeholder="例如：PI 和 YaRN 该先用哪个？"></textarea><button onclick="sendLLM('52-3')">发送</button></div></div></div>
+      <div id="tab-qna-52-3" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('52-3')">🔄 换一批</button></div><div class="qna-list" data-qna="52-3"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 4 ============ -->
+  <div class="card" data-card="52-4">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">模型标称支持 128K，就真的能用满 128K 吗？「大海捞针」几乎满分，为什么不能证明长上下文能力？</div><div class="card-q-hint">提示：想 NIAH（大海捞针）只考什么——一根针、一个位置、直接召回；真实任务要不要多跳、聚合、推理？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>NIAH</strong>（Needle in a Haystack，大海捞针）把一条事实藏进长文，问模型能否找回；<strong>RULER</strong>（Hsieh 等，2024，arXiv:2404.06654）把评测扩成多类任务（检索、多跳、聚合、问答），并允许自定义长度。论文的关键读数：<strong>NIAH 近满分，但 RULER 上大幅下降</strong>；声称 ≥32K token 的模型里<strong>只有一半</strong>能在 32K 维持合格表现。</div>
+      <div class="content-section"><p>上一张讲怎么扩窗，这一张问：扩完真能用吗？</p><p><strong>因为</strong>NIAH 只考「找一根针」，不考「用多根针推理」。真实任务往往要多跳、聚合、比较，难度不同。<strong>就像</strong>考试只考「从书里抄一句话」，抄得满分不代表你会写综述。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第四笔账：标称长度 vs 有效长度</div>
+        <div class="step"><div class="step-title">Step 1：两个指标考的东西不同</div>
+          <table><tr><th>评测</th><th>任务</th><th>典型结果</th></tr><tr><td>NIAH</td><td>找一根针</td><td>接近满分</td></tr><tr><td>RULER</td><td>检索/多跳/聚合/问答</td><td>随长度明显下降</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">依据：RULER 摘要指出几乎所有模型在 NIAH 近满分，但在更长上下文上大幅下降。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：32K 的达标率</div>
+          <table><tr><th>项</th><th>数值</th></tr><tr><td>声称至少 32K 的模型</td><td>100%</td></tr><tr><td>32K 仍达标</td><td><strong>约 50%</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：一半的模型在「自己声称能跑」的长度上不达标。标称 ≠ 有效。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：128K 标称的可能有效长度</div>
+          <table><tr><th>标称</th><th>有效（假设示例）</th><th>差距</th></tr><tr><td>128K</td><td>32K</td><td><strong>4×</strong></td></tr><tr><td>32K</td><td>16K</td><td>2×</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术（整表为假设示例，不是任何模型的实测）：128K÷32K = 4。标称越激进，标称与有效的差距可能越大；具体倍数必须实测。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：该信哪个数</div>
+          <table><tr><th>数字来源</th><th>可信度</th></tr><tr><td>产品页标称</td><td>低（上限，不是保证）</td></tr><tr><td>NIAH 分数</td><td>中（只考召回）</td></tr><tr><td>RULER / 业务评测</td><td><strong>高</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：把「标称」当上限，把「RULER + 业务评测」当可用长度。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有 RULER → 能看到标称与有效的差距（32K 上只有一半达标）；只信 NIAH → 被「近满分」误导。长上下文能力不是「窗口多大」，而是「多长的输入上还能做对多难的任务」。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','52-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','52-4')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-52-4" class="llm-section"><button class="llm-btn" onclick="startChat('52-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="52-4"><div class="chat-toolbar"><button onclick="copyChat('52-4')">📋 复制对话</button><button onclick="clearChat('52-4')">🗑 清空</button><button onclick="stopLLM('52-4')" id="stop-btn-52-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('52-4')" id="regenerate-btn-52-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="52-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「标称 128K 能不能用」有疑问？比如「NIAH 满分为什么不够」「RULER 怎么测」？<br><br>把你的任务类型发我，我帮你判断该看哪个指标。</div></div><div class="chat-input-row"><textarea data-input="52-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('52-4')}" rows="1" placeholder="例如：128K 标称实际能用多少？"></textarea><button onclick="sendLLM('52-4')">发送</button></div></div></div>
+      <div id="tab-qna-52-4" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('52-4')">🔄 换一批</button></div><div class="qna-list" data-qna="52-4"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 5 ============ -->
+  <div class="card" data-card="52-5">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">就算长度够、任务也不难，为什么放在中间的信息还是会被忽略？位置本身会怎样影响注意力？</div><div class="card-q-hint">提示：想「开头」和「结尾」有什么共同点——都离问题近，或在序列边界上；再想中间要跨过多少 token。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>Lost in the Middle</strong>（Liu 等，2023，arXiv:2307.03172）：把相关信息放在长文的<strong>开头或结尾</strong>时模型表现最好，放在<strong>中间</strong>显著下降，整体呈 <strong>U 形</strong>。Chroma 的《Context Rot》报告（2025）进一步实测 <strong>18 个模型</strong>，发现性能随输入变长而持续下降——即使任务很简单。</div>
+      <div class="content-section"><p>上一张说评测会掉分，这一张给一个更细的原因：信息放在哪，效果不一样。</p><p><strong>因为</strong>一种可能解释是：中间的信息要跨过很多 token 才能被问题「注意到」，注意力（attention）在长序列上分配不均——但论文只报告了位置敏感性，没有证明这个机制。<strong>就像</strong>一长串人传话，站在队首和队尾的人最容易听清，站中间的容易被两边的声音盖住。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第五笔账：位置怎么改变效果</div>
+        <div class="step"><div class="step-title">Step 1：U 形分布</div>
+          <table><tr><th>信息位置</th><th>相对表现</th></tr><tr><td>开头</td><td>高</td></tr><tr><td>中间</td><td><strong>低</strong></td></tr><tr><td>结尾</td><td>高</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">依据：Lost in the Middle 的核心读数——首尾好、中间差，呈 U 形。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：中间要跨多少 token</div>
+          <table><tr><th>上下文</th><th>中间位置</th><th>到两端距离</th></tr><tr><td>8K</td><td>4,096</td><td>约 4,096</td></tr><tr><td>128K</td><td>65,536</td><td><strong>约 65,536</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：128K 的中间点到任一端约 65,536 token，是 8K 的 16 倍。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：18 个模型都在退化</div>
+          <table><tr><th>报告</th><th>模型数</th><th>结论</th></tr><tr><td>Context Rot（2025）</td><td><strong>18</strong></td><td>整体呈退化趋势</td></tr><tr><td>是否接近窗口上限才退化</td><td>否</td><td>远未填满就开始掉</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">依据：Chroma 报告评测 18 个模型，包括 GPT-4.1、Claude 4、Gemini 2.5、Qwen3；原文说性能随长度“越来越不可靠”，未逐模型断言全部退化。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：工程上怎么放信息</div>
+          <table><tr><th>做法</th><th>效果</th></tr><tr><td>关键信息放开头/结尾</td><td>利用 U 形两端</td></tr><tr><td>把问题复述在结尾</td><td>缩短到关键信息的距离</td></tr><tr><td>先检索再塞入</td><td>直接减少中间噪声</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：长文不是「塞进去就行」，位置与噪声都会影响召回。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有位置意识 → 关键信息放首尾、问题复述在结尾；没有 → 把答案埋在 128K 中间，然后奇怪模型为什么没看到。Lost in the Middle 与 Context Rot 共同说明：有效上下文不仅取决于长度，还取决于信息在序列里的位置和周围噪声。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','52-5')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','52-5')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-52-5" class="llm-section"><button class="llm-btn" onclick="startChat('52-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="52-5"><div class="chat-toolbar"><button onclick="copyChat('52-5')">📋 复制对话</button><button onclick="clearChat('52-5')">🗑 清空</button><button onclick="stopLLM('52-5')" id="stop-btn-52-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('52-5')" id="regenerate-btn-52-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="52-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「中间信息被忽略」有疑问？比如「U 形是怎么测出来的」「为什么 18 个模型都会退化」？<br><br>告诉我你的文档结构，我帮你决定关键信息放哪。</div></div><div class="chat-input-row"><textarea data-input="52-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('52-5')}" rows="1" placeholder="例如：答案放中间真的会丢吗？"></textarea><button onclick="sendLLM('52-5')">发送</button></div></div></div>
+      <div id="tab-qna-52-5" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('52-5')">🔄 换一批</button></div><div class="qna-list" data-qna="52-5"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 6 ============ -->
+  <div class="card" data-card="52-6">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">那「有效上下文」到底怎么量、怎么用？用什么任务测、测到什么算过、最后怎么把它写进选型结论？</div><div class="card-q-hint">提示：分三层——单针召回、多任务、业务评测；判据是「达标的最长输入」，不是配置里的数字。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>「有效上下文」（effective context length）指模型<strong>仍能达标的最长 token 输入</strong>，由 RULER 一类多任务评测定义，而不是产品页上的窗口数字。工程上通常分三层：NIAH 快速验证召回 → RULER 看多任务衰减 → 业务评测确认任务可用。</div>
+      <div class="content-section"><p>上一张说位置会影响效果，这一张收口：把「能用多长」变成一个可测的数。</p><p><strong>因为</strong>标称长度只是上限，真实可用长度要在具体任务上测出来。<strong>所以</strong>先跑单针，再跑多任务，最后跑业务样本；取三层都达标的最长输入。<strong>就像</strong>买鞋不能只看尺码表，要试穿走两步——尺码是标称，合脚才是有效。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第六笔账：三层评测怎么定有效长度</div>
+        <div class="step"><div class="step-title">Step 1：三层各测什么</div>
+          <table><tr><th>层</th><th>任务</th><th>能回答什么</th></tr><tr><td>1 NIAH</td><td>单针召回</td><td>能不能找到</td></tr><tr><td>2 RULER</td><td>检索/多跳/聚合/问答</td><td>多任务还稳不稳</td></tr><tr><td>3 业务评测</td><td>真实样本</td><td>任务能不能用</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：三层都达标，才把该长度写进选型结论。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：有效长度怎么取</div>
+          <table><tr><th>输入长度</th><th>RULER 是否达标</th><th>结论</th></tr><tr><td>16K</td><td>是</td><td>可用</td></tr><tr><td>32K</td><td>是</td><td>可用</td></tr><tr><td>64K</td><td><strong>否</strong></td><td>不可用</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">有效长度 = 达标的最长输入 = 32K；标称可以是 128K，但结论写 32K。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：标称与有效的账</div>
+          <table><tr><th>项</th><th>数值（假设示例）</th></tr><tr><td>标称窗口</td><td>128K = 131,072</td></tr><tr><td>假设有效</td><td>32K = 32,768</td></tr><tr><td>可用率</td><td><strong>25%</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：32,768÷131,072 = 25%。本课把「达标」定义为业务阈值；RULER 原报告的合格线是 Llama-2-7B 在 4K 的 85.6%。按你实测的有效值规划，不要用标称。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：写进选型结论的格式</div>
+          <table><tr><th>结论项</th><th>写法</th></tr><tr><td>标称</td><td>128K（产品上限）</td></tr><tr><td>有效</td><td>实测值（示例 32K）</td></tr><tr><td>业务可用</td><td>按任务再打折</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：三个数分开写，不要把标称当有效。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有有效上下文的定义 → 能按实测可用率做规划（示例 25%）；只信标称 → 按 128K 设计，实际可能 32K 就掉。长上下文不是「窗口越大越好」，而是「在你要的任务上，多长还能做对」。下一课算：这么长的序列，工程上怎么跑得动。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','52-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','52-6')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-52-6" class="llm-section"><button class="llm-btn" onclick="startChat('52-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="52-6"><div class="chat-toolbar"><button onclick="copyChat('52-6')">📋 复制对话</button><button onclick="clearChat('52-6')">🗑 清空</button><button onclick="stopLLM('52-6')" id="stop-btn-52-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('52-6')" id="regenerate-btn-52-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="52-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「有效上下文怎么量」有疑问？比如「三层评测怎么安排」「为什么标称 128K 只写 32K」？<br><br>告诉我你的任务和文档长度，我帮你设计评测方案。</div></div><div class="chat-input-row"><textarea data-input="52-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('52-6')}" rows="1" placeholder="例如：怎么测出模型真正能用多长？"></textarea><button onclick="sendLLM('52-6')">发送</button></div></div></div>
+      <div id="tab-qna-52-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('52-6')">🔄 换一批</button></div><div class="qna-list" data-qna="52-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <div class="footer-nav">
+    <p style="font-size:14px;">第 52 课完成 · 位置外推与有效上下文</p>
+    <a href="#" onclick="switchLesson(51);return false;">← 上一课：VLM 怎么组装</a>
+    <a href="#" onclick="switchLesson(53);return false;">下一课：长上下文怎么跑得动 →</a>
+  </div></div>

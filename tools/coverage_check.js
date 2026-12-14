@@ -87,6 +87,12 @@ const ANCHORS = {
   46: ['skill', 'SKILL.md', 'AAIF', '渐进披露'],
   47: ['A2A', 'AgentCard', 'MCP', '互通'],
   48: ['context-first', 'agent-first', 'runtime-first', 'state-first'],
+  49: ['CLIP', 'ViT', 'patch', '投影层'],
+  50: ['ViT', '位置编码', '动态分辨率', 'token 压缩'],
+  51: ['VLM', '投影层', '视觉指令微调', 'Q-Former'],
+  52: ['位置外推', 'YaRN', '有效上下文', 'RULER'],
+  53: ['FlashAttention', 'Ring Attention', 'MLA', 'KV Cache'],
+  54: ['context rot', 'token 预算', '多模态 RAG', '视频 token'],
 };
 
 const rows = [];

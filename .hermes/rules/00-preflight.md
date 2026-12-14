@@ -42,7 +42,9 @@ alwaysApply: true
 node tools/gate.js                   # GATE = OPEN
 node tools/provenance_check.js       # FAIL 0 / WARN 0
 node tools/review_check.js --all     # FAIL 0 / WARN 0
-node tools/claim_audit.js --all      # FAIL 0（未建档课显示 SKIP）
+node tools/claim_audit.js --all      # FAIL 0（未建档课显示 SKIP；48 课应全部已建档）
+node tools/crossscope_check.js       # FAIL 0（口径冲突 0 条）
+node tools/roadmap_check.js --strict # FAIL 0（推理链结构：节点/箭头/编号/标题声称一致）
 node tools/content_verify.js --src   # FAIL 0 / WARN 0
 node tools/coverage_check.js         # FAIL 0 / WARN 0
 python3 scripts/build.py --check     # PASS
@@ -50,7 +52,7 @@ python3 scripts/build.py --check     # PASS
 
 - 内容改动会使对应核验台账过期。重新逐条核验后才能更新指纹。
 - `claim_audit` 是断言级防复发门禁（2026-11-26 起）：台账须有「绝对化措辞复核」与「本轮变更复核」两节；变更块一行一个（定位用 `卡号/块类#序号`）；类型为「事实」的行必须带原文摘录（引号内 ≥12 字）或 §/Table 锚点。给某课启用：先 `--seed <修复前备份目录>` 跑通，再 `--stamp` 建档；未建档的旧课显示 SKIP（迁移进度可见，不是豁免）。
-- 禁止用放宽阈值、增加豁免或把 FAIL 降成 WARN 来清零，除非有负向自测证明原判定是误报。
+- 禁止用放宽阈值、增加豁免或把 FAIL 降成 WARN 来清零，除非有负向自测证明原判定是误报。收紧正则同样要带负向自测：`node tools/crossscope_check.js --selftest` 必须 12/12 命中。
 - 判断门禁必须看完整输出和退出码，不得用管道截取最后一行。
 
 ## 五、规则和技能维护
