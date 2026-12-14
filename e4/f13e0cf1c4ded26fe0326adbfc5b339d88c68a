@@ -1,0 +1,19 @@
+src/search/embeddings.json
+  s_a9834885336b0d::t_59564be5d57cde 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "e4f13e0cf1c4ded26fe0326adbfc5b339d88c68a",
+  "prompts": {},
+  "sessions": {
+    "s_a9834885336b0d": {
+      "agent_id": {
+        "tool": "chengxiaobang",
+        "id": "s_g2knqkkvk6f1",
+        "model": "kr-claude-opus-5.5"
+      },
+      "human_author": "zhuangzhaoyeye <zhuangzhaoyeye@users.noreply.github.com>"
+    }
+  }
+}
