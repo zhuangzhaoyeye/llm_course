@@ -1,0 +1,21 @@
+src/lessons/lesson-38.html
+  s_0b8ff0c6d74275::t_bb8afcbf1bcaf8 1-217
+src/lessons/lesson-39.html
+  s_0b8ff0c6d74275::t_8a1c77d9b0be6e 1-217
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.54-trip",
+  "base_commit_sha": "0383149661af05bcbc0a5f4ddd85edf6e07ca5a9",
+  "prompts": {},
+  "sessions": {
+    "s_0b8ff0c6d74275": {
+      "agent_id": {
+        "tool": "chengxiaobang",
+        "id": "s_r8kh0mhskay8",
+        "model": "kr-claude-opus-5.5"
+      },
+      "human_author": "zhuangzhaoyeye <zhuangzhaoyeye@users.noreply.github.com>"
+    }
+  }
+}
