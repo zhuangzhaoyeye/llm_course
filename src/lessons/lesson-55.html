@@ -2,228 +2,228 @@
 
 
   <div class="lesson-intro">
-    <h2>第 55 课：服务层与容量估算</h2>
-    <p class="subtitle">第 54 课收口在「能塞 ≠ 能用 ≠ 便宜」。这一课换问题：<strong>一个人跑通的 demo，100 个并发一来就超时</strong>。把「上线就崩」拆成三笔可算的账——<strong>并发不是耗时</strong>（Little's Law）、<strong>用户说的"慢"要分段</strong>（TTFT / TPOT）、<strong>承诺要靠错误预算兜底</strong>（SLO）。</p>
+    <h2>第 55 课：图怎么变成 token</h2>
+    <p class="subtitle">上一课算清了「一张 224 图 = 196 个 token」，但只数了块数。这一课把切图这一步算到底：<strong>patch 大小、分辨率、token 数三者是一个乘法关系</strong>——边长翻倍，token 翻四倍；切得细换来细节，也换来账单。最后落到一张 4K 扫描件上：它到底要占多少 token？</p>
 
     <div class="lesson-goal">
       <div class="goal-label">🎯 学完这 6 步你将能够：</div>
-      <div class="goal-text">① 用 Little's Law 算出并发需求，说清「单请求 2 秒」为什么撑不住 10 req/s<br>② 把一次请求拆成 TTFT 与 TPOT，定位慢在 prefill 还是 decode<br>③ 写出一条带目标、窗口、判据的 SLO，并算出它的错误预算</div>
+      <div class="goal-text">① 用边长公式算出任意分辨率的视觉 token 数<br>② 说清 patch 大小与细节、成本之间的取舍<br>③ 判断动态分辨率与切块方案在什么场景下是必要的</div>
     </div>
 
     <div class="roadmap">
-      <div class="roadmap-title">🗺 本节推理链（6 步：要变成服务 → 算接得住 → 拆两段 → 盯长尾 → 写承诺 → 用预算兜底）</div>
+      <div class="roadmap-title">🗺 本节推理链（6 步：怎么变向量 → 怎么保位置 → 分辨率怎么放大账 → patch 怎么取舍 → 超大图怎么办 → 账单多少）</div>
       <div class="roadmap-flow">
-        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">demo 要变成服务，先得回答「同时能接多少」而不是「一次多快」——这是运行时（runtime）的容量账，不是速度账。</span></div>
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">要让每个 patch 都变成模型能读的 <b class="rn-key">token</b>，就必须把 16×16×3 展平成 <b class="rn-key">768</b> 个数，再经投影矩阵变成 768 维向量。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">所以接得住只是起点：用户说的「慢」得拆成 <b class="rn-key">TTFT</b>（首 token）与 <b class="rn-key">TPOT</b>（每 token）两段，才知道优化哪边。</span></div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">可是自注意力不看顺序，所以必须给 197 个位置各加一个 <b class="rn-key">position embedding</b>，否则打乱 patch 输出不变。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">可两段都达标仍会有人骂：99 个 1 s + 1 个 30 s（cache 未预热）平均只有 1.29 s，所以要盯能暴露长尾的 <b class="rn-key">P99</b>。</span></div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">位置解决后，分辨率一变，token 数就按边长平方涨：224→448 时 <b class="rn-key">196→784</b>，因此算力与上下文一起涨 4 倍。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">因此还要把分位数写成运行时（runtime）能判定的承诺：<b class="rn-key">SLO</b> = 目标值 + 窗口 + 判据。</span></div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">于是「切多细」成了取舍：patch 14 比 16 多 <b class="rn-key">30.6% token</b>，patch 32 只留 49 个 <b class="rn-key">token</b> 却丢细节。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">SLO 一写，错误预算 = 1 − SLO 就跟着出来：99.9%/30 天 = 43.2 分钟，因此要先写好 error budget policy，花光就冻结发布（runtime 照常）。</span></div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">固定 224 遇到 4000×3000 扫描件会糊，所以出现 <b class="rn-key">dynamic resolution</b>：Qwen2-VL 一个 token 覆盖 28×28 像素，224 图压到 <b class="rn-key">66 token</b>。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">于是三件事收成一张上线清单：容量 20 个槽、延迟两段（token 级）、SLO 与 43.2 分钟预算。</span></div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">于是账单落定：4K 图按 28×28 等效切出 <b class="rn-key">15,444 token</b>，一张图顶 10.3 篇千字文。</span></div>
       </div>
     </div>
 
-    <div class="meta-tags"><span class="meta-tag">Little's Law</span><span class="meta-tag">TTFT</span><span class="meta-tag">TPOT</span><span class="meta-tag">P99</span><span class="meta-tag">SLO</span><span class="meta-tag">错误预算</span></div>
+    <div class="meta-tags"><span class="meta-tag">patch</span><span class="meta-tag">视觉 token</span><span class="meta-tag">位置编码</span><span class="meta-tag">分辨率</span><span class="meta-tag">动态分辨率</span><span class="meta-tag">token 压缩</span></div>
   </div>
 
   <!-- ============ CARD 1 ============ -->
   <div class="card" data-card="55-1">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">demo 一个人跑得很好，为什么 100 个人同时在用就超时了？</div><div class="card-q-hint">提示：先分清「一次多快」和「每秒能接几个」是两个量；再想一个实例同时能处理几个请求。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">要让一张 224×224 图里的每个 patch 都变成一个 768 维 token，这一小块 16×16 的像素具体怎么算出来？</div><div class="card-q-hint">提示：先把 16×16×3 个数排成一长条，再乘一个矩阵；想想输入维度和输出维度各是多少。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div><strong>Little's Law</strong>（利特尔法则）是排队论里最基础的一条：<strong>L = λW</strong>。John D. C. Little 在 1961 年的论文《A Proof for the Queuing Formula: L = λW》里证明：只要三个均值有限、过程严格平稳（strictly stationary）、到达过程度量可迁（metrically transitive）且均值非零，就有 L = λW（Operations Research 9(3): 383–387）。L = 系统里平均有多少个请求在途，λ = 每秒到达多少（req/s），W = 每个请求平均停留多久（s）。它不要求到达服从泊松分布、也不规定服务时间分布——这正是它能在工程里直接用的原因。在服务运行时（runtime）里，W 取「请求真正占用一个处理槽的时间」；排队等待不算在内，因为排队是容量不够的结果，而不是原因。</div>
-      <div class="content-section"><p>第 54 课收口在「能塞 ≠ 能用 ≠ 便宜」；这一课从最朴素的地方开始：一个人用没问题，100 个人同时在用就超时。</p><p><strong>因为</strong>「单请求 2 秒」回答的是「一个人等多久」，而服务要回答的是「每秒能接几个、同时在途几个」——这是两个量。<strong>就像</strong>只有一个窗口的食堂：你关心「打一份饭要多久」，排队的人关心「窗口每秒能放几个人」，而队伍长度 = 到达速度 × 每个人占窗口的时间。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>Vision Transformer</strong>（ViT，Dosovitskiy 等，2020，arXiv:2010.11929）：把图切成固定大小的 <strong>patch</strong>（图像小块），每个 patch 展平后过一个线性层，得到 <strong>patch embedding</strong>（块嵌入）。ViT-Base 的隐藏维度是 <strong>768</strong>，所以一个 16×16 的 RGB patch 恰好展平成 768 个数，投影后仍是一个 768 维向量。</div>
+      <div class="content-section"><p>上一课我们数出 224×224 图有 196 个 patch，这一张看每个 patch 怎么变成模型认识的向量。</p><p><strong>patch 先展平</strong>（flatten，把二维小块按固定顺序读成一维长条）：16×16 个像素 × 3 个颜色通道 = <strong>768 个数</strong>；再乘一个 768×768 的线性投影矩阵，得到一个 <strong>768 维的 patch token</strong>。<strong>就像</strong>把一张小票上的 768 个数字压成一条 768 位的摘要——注意这里只是线性投影，真正的语义要等后面的 Transformer 层和训练。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第一笔账：把一个实例的吞吐算出来</div>
-        <div class="step"><div class="step-title">Step 1：单请求 2 秒 → 单槽每秒做几个</div>
-          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>单请求停留时间 W</td><td>—</td><td>2 s</td></tr><tr><td>一个处理槽的吞吐</td><td>1 ÷ 2</td><td><strong>0.5 req/s</strong></td></tr><tr><td>一个槽一分钟做完</td><td>0.5 × 60</td><td>30 个</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：1÷2 = 0.5；0.5×60 = 30。「一次多快」能推出来的只有这个数。</div>
+        <div class="label">🧮 第一笔账：一个 patch 怎么变成 768 维</div>
+        <div class="step"><div class="step-title">Step 1：展平一个 patch</div>
+          <table><tr><th>量</th><th>算式</th><th>结果</th></tr><tr><td>块内像素</td><td>16 × 16</td><td>256 个</td></tr><tr><td>颜色通道</td><td>RGB</td><td>3 个</td></tr><tr><td>展平维度</td><td>16 × 16 × 3</td><td><strong>768</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：16×16×3 = 768。一个 patch 的原始信息就是 768 个数。</div>
         </div>
-        <div class="step"><div class="step-title">Step 2：要接住 10 req/s，得有 20 个请求同时在途</div>
-          <table><tr><th>量</th><th>符号</th><th>取值</th></tr><tr><td>到达率</td><td>λ</td><td>10 req/s</td></tr><tr><td>停留时间</td><td>W</td><td>2 s</td></tr><tr><td>在途请求数</td><td>L = λ × W</td><td><strong>20</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：10×2 = 20。要接住每秒 10 个、每个占槽 2 秒，就必须有 20 个请求同时在处理——这是稳态、排队≈0 时的下限，工程上要留余量。「100 个人同时在用」换算成到达率是：每人每 10 秒发一次 → 100÷10 = 10 req/s。</div>
+        <div class="step"><div class="step-title">Step 2：乘投影矩阵</div>
+          <table><tr><th>项</th><th>数值</th></tr><tr><td>输入维度</td><td>768</td></tr><tr><td>输出维度（ViT-Base）</td><td>768</td></tr><tr><td>矩阵参数量</td><td>768 × 768 = <strong>589,824</strong> ≈ 0.59M</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：768×768 = 589,824。这个矩阵所有 patch 共用，不是每块一个。</div>
         </div>
-        <div class="step"><div class="step-title">Step 3：只有 4 个槽，队列会怎样</div>
-          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>4 个槽的吞吐</td><td>4 × 0.5</td><td>2 req/s</td></tr><tr><td>每秒积压</td><td>10 − 2</td><td>8 req/s</td></tr><tr><td>一分钟积压</td><td>8 × 60</td><td><strong>480 个</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：10−2 = 8；8×60 = 480。缺口 10÷0.5 = 20 倍；队列每秒涨 8 个，不会自己变短。</div>
+        <div class="step"><div class="step-title">Step 3：排成一条序列</div>
+          <table><tr><th>项</th><th>数量</th></tr><tr><td>patch token</td><td>196</td></tr><tr><td>[CLS] token</td><td>1</td></tr><tr><td>序列长度</td><td>196 + 1 = <strong>197</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：196 + 1 = 197。197 个 token 排成一列，才送进 Transformer。</div>
         </div>
-        <div class="step"><div class="step-title">Step 4：停留时间一变，容量需求跟着变</div>
-          <table><tr><th>W（占槽时间：含检索与护栏）</th><th>L = 10 × W</th><th>场景</th></tr><tr><td>1 s</td><td>10</td><td>纯模型回答</td></tr><tr><td>2 s</td><td><strong>20</strong></td><td>本例</td></tr><tr><td>4 s</td><td>40</td><td>加了检索与护栏</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：10×1 = 10、10×2 = 20、10×4 = 40。停留时间翻倍，并发需求就翻倍——这就是后面加缓存、加护栏都要重算容量的原因。</div>
+        <div class="step"><div class="step-title">Step 4：和原图比，数变多了吗</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>原图像素数</td><td>224 × 224 × 3</td><td>150,528</td></tr><tr><td>序列总标量</td><td>197 × 768</td><td><strong>151,296</strong></td></tr><tr><td>差值</td><td>151,296 − 150,528</td><td>768（就是 [CLS]）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：197×768 = 151,296；151,296−150,528 = 768。标量总数几乎没变，变的是「一个位置」从一个像素变成一整个 patch 的向量。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有容量账 → 10 req/s × 2 s = 20 个并发槽，缺口一眼可见；没有 → 按「单请求 2 秒挺快」去买机器，一个槽只有 0.5 req/s，要 20 个槽才接得住 10 req/s（现在只有 4 个，差 5 倍）。demo 崩不只是模型变慢：即使单请求仍是 2 秒，排队也会把用户的等待拉长——缺的是容量。</p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有展平 + 投影 → 一个 patch 变成 768 维 token，和词向量同构，能进 Transformer；没有 → 768 个原始像素数没有统一入口。这一步是 768→768 的全秩线性投影，本身不压缩信息；真正的代价是<b>建模粒度</b>变了：注意力只能在 patch 粒度交互，像素级细节要靠后续层在块间整合。</p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','55-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','55-1')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-55-1" class="llm-section"><button class="llm-btn" onclick="startChat('55-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="55-1"><div class="chat-toolbar"><button onclick="copyChat('55-1')">📋 复制对话</button><button onclick="clearChat('55-1')">🗑 清空</button><button onclick="stopLLM('55-1')" id="stop-btn-55-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('55-1')" id="regenerate-btn-55-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="55-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「并发 ≠ 耗时」有疑问？比如「20 个槽要几台机器」「100 人在线等于几个并发」？<br><br>告诉我到达率和单请求耗时，我帮你算缺口。</div></div><div class="chat-input-row"><textarea data-input="55-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('55-1')}" rows="1" placeholder="例如：10 QPS、单请求 2 秒，要多少并发？"></textarea><button onclick="sendLLM('55-1')">发送</button></div></div></div>
+      <div id="tab-ai-55-1" class="llm-section"><button class="llm-btn" onclick="startChat('55-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="55-1"><div class="chat-toolbar"><button onclick="copyChat('55-1')">📋 复制对话</button><button onclick="clearChat('55-1')">🗑 清空</button><button onclick="stopLLM('55-1')" id="stop-btn-55-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('55-1')" id="regenerate-btn-55-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="55-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「patch 怎么变向量」有疑问？比如「768 维怎么来的」「投影矩阵为什么也是 768×768」？<br><br>告诉我你卡在哪一步，我用具体数字帮你算一遍。</div></div><div class="chat-input-row"><textarea data-input="55-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('55-1')}" rows="1" placeholder="例如：为什么一个 patch 正好是 768 维？"></textarea><button onclick="sendLLM('55-1')">发送</button></div></div></div>
       <div id="tab-qna-55-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('55-1')">🔄 换一批</button></div><div class="qna-list" data-qna="55-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 2 ============ -->
   <div class="card" data-card="55-2">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">用户说「你这个太慢了」，他到底在说哪一段慢？</div><div class="card-q-hint">提示：把一次流式回答切成「出第一个字之前」和「之后每字之间」两段，两段的瓶颈完全不同。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">patch 排成一列送进去以后，模型凭什么知道哪一块在左上、哪一块在右下？如果把 196 个 patch 打乱顺序，为什么输出可能完全不变？</div><div class="card-q-hint">提示：想想自注意力对输入顺序敏不敏感；ViT 在 patch 向量上又加了什么。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>推理侧把延迟拆成两个标准量：<strong>TTFT</strong>（time to first token，首 token 延迟）——从请求进来到第一个输出 token 出现，基本由 prefill（一次性把整段输入算一遍）决定；<strong>TPOT</strong>（time per output token，每输出 token 用时）——之后每生成一个 token 的平均耗时，基本由 decode（逐 token 串行生成）决定。vLLM（一个开源推理引擎，第 18 课讲过）的 Benchmark CLI 文档给出官方口径：TPOT = (端到端延迟 − TTFT) ÷ (输出 token 数 − 1)，文档示例 (180 ms − 100 ms) ÷ (5 − 1) = 20 ms/token。</div>
-      <div class="content-section"><p>上一张算完「能接多少」，这一张拆「慢在哪一段」。</p><p><strong>因为</strong>prefill 是把整段输入并行算一遍，能喂满 GPU；decode 是一个 token 一个 token 串行，每步都要读一遍权重与 KV——两段的时间结构不同，混成一个「总时长」就看不出该优化哪边。<strong>就像</strong>等一碗现做的面：「多久端上桌」是一件事，「端上桌之后你吃多快」是另一件事，客人抱怨的可能是其中任何一件。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div>ViT 用<strong>可学习的 1D 位置嵌入</strong>（learnable 1D position embeddings）：给 197 个位置各准备一个可训练向量，加到对应 patch token 上（arXiv:2010.11929 §3.1）。Qwen2-VL 后来换成 <strong>2D-RoPE</strong>（按行、列坐标旋转），这样换分辨率时不必重学位置表（arXiv:2409.12191）。</div>
+      <div class="content-section"><p>上一张把每个 patch 变成了一个 768 维 token，但这里有个坑：自注意力只看两两关系，<strong>不看先后</strong>——把 196 个 patch 打乱，输出集合不变。</p><p><strong>因为</strong>没有位置信息时，196 个 token 只是一袋 patch，左上和右下无法区分。<strong>所以</strong> ViT 准备一张 197 行的位置表，第 i 行加给第 i 个 token。<strong>就像</strong>给每个座位发一个座位号——内容一样，号不同，模型才知道谁挨着谁。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第二笔账：把 6.8 秒拆成两段</div>
-        <div class="step"><div class="step-title">Step 1：两段各是什么</div>
-          <table><tr><th>指标</th><th>从哪到哪</th><th>本例</th></tr><tr><td>TTFT（首 token）</td><td>请求进来 → 第 1 个 token</td><td>0.8 s</td></tr><tr><td>TPOT（每 token）</td><td>之后相邻 token 的平均间隔</td><td>0.0302 s</td></tr><tr><td>输出长度</td><td>—</td><td>200 token</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">注意：200 个输出 token 之间只有 199 个间隔，因为第 1 个 token 的时刻已经算在 TTFT 里了。</div>
+        <div class="label">🧮 第二笔账：位置信息值多少参数</div>
+        <div class="step"><div class="step-title">Step 1：没有位置会怎样</div>
+          <table><tr><th>输入</th><th>自注意力输出</th></tr><tr><td>按 1…196 顺序</td><td>一组结果</td></tr><tr><td>打乱成任意排列</td><td><strong>同一组结果</strong>（只换顺序）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">边界：自注意力对 token 排列等变，不注入位置就无法区分空间关系。</div>
         </div>
-        <div class="step"><div class="step-title">Step 2：用官方公式反推 TPOT</div>
-          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>端到端延迟</td><td>—</td><td>6.8 s</td></tr><tr><td>减掉 TTFT</td><td>6.8 − 0.8</td><td>6.0 s</td></tr><tr><td>除以间隔数</td><td>6.0 ÷ 199</td><td><strong>0.0302 s</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：6.0÷199 ≈ 0.0302。分母是 199 不是 200——这正是 vLLM 文档里「(5−1)」的来源。</div>
+        <div class="step"><div class="step-title">Step 2：ViT 的位置表多大</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>位置数</td><td>196 + 1（[CLS]）</td><td>197</td></tr><tr><td>每行维度</td><td>—</td><td>768</td></tr><tr><td>参数量</td><td>197 × 768</td><td><strong>151,296</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：197×768 = 151,296。位置表是可训练参数，不是固定公式。</div>
         </div>
-        <div class="step"><div class="step-title">Step 3：两段各占总时长多少</div>
-          <table><tr><th>段</th><th>耗时</th><th>占比</th></tr><tr><td>TTFT（prefill 主导）</td><td>0.8 s</td><td>11.8%</td></tr><tr><td>decode 总计</td><td>6.0 s</td><td><strong>88.2%</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：0.8÷6.8 = 11.8%；6.0÷6.8 = 88.2%。这种情况下优化 prefill 最多省 0.8 秒。</div>
+        <div class="step"><div class="step-title">Step 3：换分辨率，位置表还够吗</div>
+          <table><tr><th>输入</th><th>patch 网格</th><th>位置数</th></tr><tr><td>224×224</td><td>14 × 14</td><td>197</td></tr><tr><td>448×448</td><td>28 × 28</td><td><strong>785</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：448÷16 = 28，28×28 = 784，加 [CLS] 得 785。ViT 的做法是对原位置表做 2D 插值，把它扩到 785 行。</div>
         </div>
-        <div class="step"><div class="step-title">Step 4：输入变 4 倍，瓶颈换边</div>
-          <table><tr><th>输入长度</th><th>prefill</th><th>总时长</th><th>TTFT 占比</th></tr><tr><td>3,000 token</td><td>0.8 s</td><td>6.8 s</td><td>11.8%</td></tr><tr><td>12,000 token</td><td>3.2 s</td><td>9.2 s</td><td><strong>34.8%</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术（示意：假设 prefill 与输入长度大致线性）：0.8×4 = 3.2；3.2+6.0 = 9.2；3.2÷9.2 = 34.8%。输入变长后该优化 prefill（前缀缓存、少塞检索片段），而不是继续压 decode。</div>
+        <div class="step"><div class="step-title">Step 4：Qwen2-VL 换了个办法</div>
+          <table><tr><th>方案</th><th>位置怎么来</th><th>换分辨率</th></tr><tr><td>ViT 可学习表</td><td>查 197 行表</td><td>要插值</td></tr><tr><td>Qwen2-VL 2D-RoPE</td><td>按行列坐标旋转</td><td>不查表，直接算</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">依据：Qwen2-VL 用 2D-RoPE 取代绝对位置嵌入，支持任意分辨率（arXiv:2409.12191 §2.1）。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有分段 → 6.8 秒里 6.0 秒在 decode，优化目标明确：缩短输出、提高 TPOT；没有 → 只看到一个「6.8 秒」，很容易去优化只占 11.8% 的 prefill，改完用户几乎无感。同一个「慢」字，两段的解法完全不同。</p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有位置编码 → 197 个 token 有空间次序，模型知道谁挨着谁；没有 → 图退化成一袋 patch，左上和右下不可区分。固定位置表还有个隐形约束：换分辨率要插值——这正是第 5 张卡「动态分辨率」要绕开的麻烦。</p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','55-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','55-2')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-55-2" class="llm-section"><button class="llm-btn" onclick="startChat('55-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="55-2"><div class="chat-toolbar"><button onclick="copyChat('55-2')">📋 复制对话</button><button onclick="clearChat('55-2')">🗑 清空</button><button onclick="stopLLM('55-2')" id="stop-btn-55-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('55-2')" id="regenerate-btn-55-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="55-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「TTFT / TPOT」有疑问？比如「TPOT 为什么除以 n−1」「流式是不是让 TTFT 变小了」？<br><br>给我输入长度、输出长度和两段时间，我帮你算占比。</div></div><div class="chat-input-row"><textarea data-input="55-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('55-2')}" rows="1" placeholder="例如：prefill 0.8 秒、输出 200 token，慢在哪？"></textarea><button onclick="sendLLM('55-2')">发送</button></div></div></div>
+      <div id="tab-ai-55-2" class="llm-section"><button class="llm-btn" onclick="startChat('55-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="55-2"><div class="chat-toolbar"><button onclick="copyChat('55-2')">📋 复制对话</button><button onclick="clearChat('55-2')">🗑 清空</button><button onclick="stopLLM('55-2')" id="stop-btn-55-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('55-2')" id="regenerate-btn-55-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="55-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「patch 的顺序」有疑问？比如「不加位置编码会怎样」「位置表怎么扩到更高分辨率」？<br><br>告诉我你卡在哪一步，我带你算一遍。</div></div><div class="chat-input-row"><textarea data-input="55-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('55-2')}" rows="1" placeholder="例如：位置编码为什么不能省？"></textarea><button onclick="sendLLM('55-2')">发送</button></div></div></div>
       <div id="tab-qna-55-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('55-2')">🔄 换一批</button></div><div class="qna-list" data-qna="55-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 3 ============ -->
   <div class="card" data-card="55-3">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">P50 只有 1 秒，为什么还要盯 P99？</div><div class="card-q-hint">提示：想一想「平均」和「中位数」分别会把什么样的请求藏起来。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">输入从 224×224 换成 448×448、patch 仍是 16×16，token 数会变成多少？是翻一倍，还是翻四倍？</div><div class="card-q-hint">提示：先算长和宽各切成几块，再平方；token 数跟着面积走。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div><strong>P99</strong>（第 99 百分位，按最近秩口径）指把请求按耗时排序后第 ⌈0.99×N⌉ 个请求的耗时：99% 的请求比它快。它不描述最慢的那一个——那要看最大值。Google SRE 书第 6 章《Monitoring Distributed Systems》原文就点过这个坑：一个平均 100 ms、每秒 1,000 请求的服务，1% 的请求很容易要 5 秒；如果你的页面依赖多个这样的后端，「一个后端的 P99 会变成前端的 P50」（the 99th percentile of one backend can easily become the median response of your frontend）。</div>
-      <div class="content-section"><p>上一张把一次请求拆成了两段；这一张换个方向，看同一段延迟在 100 个请求之间怎么分布。</p><p><strong>因为</strong>平均值只描述中心，长尾藏在两端；而用户流失通常不是被平均值决定的，是被他自己那一次体验决定的。<strong>就像</strong>体检报告上的平均血压正常，不代表你没有某天突然飙到危险值——平均值把极值抹平了。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div>token 数的公式是 <strong>⌈H ÷ P⌉ × ⌈W ÷ P⌉</strong>（H、W 是图像高宽，P 是 patch 边长；补边口径）。若只保留完整块、裁掉余边，则用 <strong>⌊ ⌋</strong> 向下取整。分辨率翻倍意味着面积翻 4 倍，token 数也翻 4 倍——这条<strong>平方关系</strong>是后面所有「图像很贵」结论的源头。</div>
+      <div class="content-section"><p>上一张说换分辨率后位置表要跟着扩，这一张算清到底扩多少。</p><p>边长翻倍，每行块数翻倍，行数也翻倍，总数按平方涨。<strong>就像</strong>把方格纸的边长乘 2，格子数不是乘 2，而是乘 4——token 数也一样。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第三笔账：平均值是怎么骗人的</div>
-        <div class="step"><div class="step-title">Step 1：100 个请求的真实分布</div>
-          <table><tr><th>请求数</th><th>耗时</th><th>说明</th></tr><tr><td>95 个</td><td>1 s</td><td>正常路径</td></tr><tr><td>5 个</td><td>30 s</td><td>撞上冷启动（cache 未预热）</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">这是一个双峰分布：绝大多数人很快，少数人极慢，中间没有过渡。</div>
+        <div class="label">🧮 第三笔账：分辨率翻倍，token 翻四倍</div>
+        <div class="step"><div class="step-title">Step 1：224 输入切多少块</div>
+          <table><tr><th>量</th><th>算式</th><th>结果</th></tr><tr><td>每行块数</td><td>224 ÷ 16</td><td>14</td></tr><tr><td>总块数</td><td>14 × 14</td><td><strong>196</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：224÷16 = 14，14×14 = 196。</div>
         </div>
-        <div class="step"><div class="step-title">Step 2：平均值算出来「谁都不像」</div>
-          <table><tr><th>口径</th><th>算式</th><th>结果</th></tr><tr><td>平均</td><td>(95×1 + 5×30) ÷ 100</td><td><strong>2.45 s</strong></td></tr><tr><td>P50（中位数）</td><td>第 50 个请求</td><td>1 s</td></tr><tr><td>P99</td><td>第 99 个请求</td><td>30 s</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：(95+150)÷100 = 2.45。平均 2.45 秒既不是 95% 的人经历的 1 秒，也不是 5% 的人经历的 30 秒——它是一个谁都没经历过的数。</div>
+        <div class="step"><div class="step-title">Step 2：448 输入翻几倍</div>
+          <table><tr><th>量</th><th>算式</th><th>结果</th></tr><tr><td>每行块数</td><td>448 ÷ 16</td><td>28</td></tr><tr><td>总块数</td><td>28 × 28</td><td><strong>784</strong></td></tr><tr><td>倍数</td><td>784 ÷ 196</td><td><strong>4 倍</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：448÷16 = 28，28×28 = 784，784÷196 = 4。边长 ×2，token ×4。</div>
         </div>
-        <div class="step"><div class="step-title">Step 3：长尾会影响多少人</div>
-          <table><tr><th>日请求</th><th>落在长尾</th><th>结果</th></tr><tr><td>10,000</td><td>5%</td><td>500 次</td></tr><tr><td>1,000,000</td><td>5%</td><td><strong>50,000 次</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：10,000×5% = 500；1,000,000×5% = 50,000。注意单位是「次」不是「人」：人均多次请求时，受影响人数会少于次数。</div>
+        <div class="step"><div class="step-title">Step 3：换 patch 14 再算一次</div>
+          <table><tr><th>口径</th><th>算式</th><th>结果</th></tr><tr><td>裁边（只留完整块）</td><td>⌊256 ÷ 14⌋ = 18</td><td>18 × 18 = <strong>324</strong></td></tr><tr><td>补边（凑满一行）</td><td>⌈256 ÷ 14⌉ = 19</td><td>19 × 19 = 361</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：⌊256÷14⌋ = 18，18×18 = 324；若补边则 19×19 = 361。本课统一用裁边口径 324，实际实现会先把边长对齐到 14 的倍数。</div>
         </div>
-        <div class="step"><div class="step-title">Step 4：一个请求要问多个服务，长尾会被放大</div>
-          <table><tr><th>依赖的后端数</th><th>全部不撞慢尾</th><th>至少撞一次</th></tr><tr><td>1</td><td>99%</td><td>1%</td></tr><tr><td>5</td><td>0.99⁵ = 95.1%</td><td><strong>4.9%</strong></td></tr><tr><td>10</td><td>0.99¹⁰ = 90.4%</td><td>9.6%</td></tr><tr><td>69</td><td>0.99⁶⁹ ≈ 50.0%</td><td>≈50%</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术（换一组假设：每个后端只有 1% 的请求慢）：0.99⁵ = 0.951 → 4.9%；0.99¹⁰ = 0.904 → 9.6%；0.99⁶⁹ ≈ 0.500 → 约一半。要真到「后端 P99 变前端 P50」，需要约 69 个后端；5 个后端只是把 1% 放大到 4.9%。</div>
+        <div class="step"><div class="step-title">Step 4：注意力成本涨得更快</div>
+          <table><tr><th>项</th><th>224 输入</th><th>448 输入</th><th>倍数</th></tr><tr><td>像素数</td><td>50,176</td><td>200,704</td><td>4</td></tr><tr><td>注意力分数</td><td>196² = 38,416</td><td>784² = 614,656</td><td><strong>16</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：196² = 38,416，784² = 614,656，后者是前者的 16 倍——token 翻 4 倍，两两比较翻 16 倍。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有分位数 → 平均 2.45 秒会被读成「所有人都等 2.45 秒」，P50=1 s 与 P99=30 s 一起看才知道这是双峰：95% 的人没问题，5% 的人很惨；没有 → 被平均值骗过去：你以为整体「中等偏慢」，实际是绝大多数很快、少数人每天都在流失。长尾不会因为你不看而消失，只会因为你不看而没人修。</p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有平方关系 → 分辨率 ×2 时，token ×4、注意力 ×16，上下文和算力一起被吞；没有意识到 → 以为「图大一点没事」，实际一张 2 倍边长的图要花 4 倍的预算。这条曲线解释了两件事：为什么高分辨率贵，以及为什么第 56 课要压缩视觉 token。</p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','55-3')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','55-3')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-55-3" class="llm-section"><button class="llm-btn" onclick="startChat('55-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="55-3"><div class="chat-toolbar"><button onclick="copyChat('55-3')">📋 复制对话</button><button onclick="clearChat('55-3')">🗑 清空</button><button onclick="stopLLM('55-3')" id="stop-btn-55-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('55-3')" id="regenerate-btn-55-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="55-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「为什么看 P99」有疑问？比如「P99 怎么算」「扇出为什么放大长尾」？<br><br>给我请求数和延迟分布，我帮你算平均与 P99 差多少。</div></div><div class="chat-input-row"><textarea data-input="55-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('55-3')}" rows="1" placeholder="例如：99 个 1 秒、1 个 30 秒，平均多少？"></textarea><button onclick="sendLLM('55-3')">发送</button></div></div></div>
+      <div id="tab-ai-55-3" class="llm-section"><button class="llm-btn" onclick="startChat('55-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="55-3"><div class="chat-toolbar"><button onclick="copyChat('55-3')">📋 复制对话</button><button onclick="clearChat('55-3')">🗑 清空</button><button onclick="stopLLM('55-3')" id="stop-btn-55-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('55-3')" id="regenerate-btn-55-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="55-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「分辨率与 token 的平方关系」有疑问？比如「448 的图到底贵多少」「为什么注意力涨 16 倍」？<br><br>把你的图片尺寸发我，我帮你把两笔账都算出来。</div></div><div class="chat-input-row"><textarea data-input="55-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('55-3')}" rows="1" placeholder="例如：分辨率翻倍为什么不是 token 翻倍？"></textarea><button onclick="sendLLM('55-3')">发送</button></div></div></div>
       <div id="tab-qna-55-3" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('55-3')">🔄 换一批</button></div><div class="qna-list" data-qna="55-3"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 4 ============ -->
   <div class="card" data-card="55-4">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">「我们要保证可用性」——这句话要写成什么才算数？</div><div class="card-q-hint">提示：试着用「保证可用性」这句话去写验收标准——你会发现有几样东西写不出来。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">既然 token 越少越省，为什么不干脆用 32×32 的大 patch？切细一点到底换来什么、又付出什么代价？</div><div class="card-q-hint">提示：对同一个 224 输入，算 32、16、14 三档的 token 数；再想每块覆盖多少像素、丢了什么。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div><strong>SLO</strong>（service level objective，服务等级目标）是「对可靠性的量化目标」。它量的那个原始读数叫 <strong>SLI</strong>（service level indicator，服务等级指标）——就是你实际采集到的成功率、延迟分位数这类数字。Google SRE Workbook 的《Implementing SLOs》一章原文：SLI 的取值范围是 0%–100%，「SLO 是一个目标百分比，而错误预算是 100% 减去 SLO」（the SLO is a target percentage and the error budget is 100% minus the SLO）；它给的例子是：99.9% 成功率、四周内 300 万请求 → 预算 3,000 个错误，一次事故占 1,500 个错误就是花掉 50% 预算。注意：SLO 这个词在第 18 课只作为指标名词出现过一次，这一课第一次把它写成可算的东西；而且判据必须是运行时（runtime）能采集到的量，否则只是一句口号。</div>
-      <div class="content-section"><p>上一张说要看 P99，可是「看到多少算合格」还没有判据；这一张就把判据写成一句能验收的话。</p><p><strong>因为</strong>「保证可用性」既没说目标是多少、也没说按哪段时间算、更没说怎么判定失败——三个要素缺一个，这句话就无法在事故复盘时被引用。<strong>就像</strong>合同里写「尽快交货」等于没写，写「30 天内交付，逾期按天赔付」才可执行。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div>ViT 的模型名直接带 patch 大小：<strong>ViT-B/16</strong> 是 16×16，<strong>ViT-B/32</strong> 是 32×32（arXiv:2010.11929 §4.1 / Table 1）。patch 越小，序列越长、细节越多、算力越大；后续系统研究也观察到 patch 越小精度越高、成本越高（arXiv:2502.03738）。</div>
+      <div class="content-section"><p>上一张固定 patch 只改分辨率，这一张反过来固定 224 只改 patch。</p><p><strong>因为</strong>patch 是「看图的粒度」：块越小，一块里混进的内容越少，细节保得越多，但块数按平方涨。<strong>就像</strong>用马赛克拼图——格子越小越像原图，可格子数量涨得飞快。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第四笔账：把承诺换算成分钟</div>
-        <div class="step"><div class="step-title">Step 1：窗口一共多少分钟</div>
-          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>天数</td><td>—</td><td>30 天</td></tr><tr><td>小时</td><td>30 × 24</td><td>720 h</td></tr><tr><td>分钟</td><td>720 × 60</td><td><strong>43,200 min</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：30×24×60 = 43,200。窗口不写清楚，后面所有数字都无从谈起。</div>
+        <div class="label">🧮 第四笔账：patch 大小的三档取舍</div>
+        <div class="step"><div class="step-title">Step 1：同一个 224，三档切法</div>
+          <table><tr><th>patch</th><th>网格</th><th>token 数</th></tr><tr><td>32×32</td><td>7 × 7</td><td><strong>49</strong></td></tr><tr><td>16×16</td><td>14 × 14</td><td><strong>196</strong></td></tr><tr><td>14×14</td><td>16 × 16</td><td><strong>256</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：(224÷32)² = 49，(224÷16)² = 196，(224÷14)² = 256。</div>
         </div>
-        <div class="step"><div class="step-title">Step 2：差的只是 0.09 个百分点，容忍时间却差 10 倍</div>
-          <table><tr><th>SLO</th><th>允许不可用</th><th>算式</th></tr><tr><td>99.9%</td><td><strong>43.2 min</strong></td><td>43,200 × 0.001</td></tr><tr><td>99.99%</td><td>4.32 min</td><td>43,200 × 0.0001</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：43,200×0.001 = 43.2；43,200×0.0001 = 4.32。目标只差 0.09 个百分点，容忍时间差 10 倍。</div>
+        <div class="step"><div class="step-title">Step 2：相对变化有多大</div>
+          <table><tr><th>变化</th><th>算式</th><th>结果</th></tr><tr><td>16 → 14</td><td>(256 − 196) ÷ 196</td><td><strong>+30.6%</strong> token</td></tr><tr><td>16 → 32</td><td>49 ÷ 196</td><td>25%，省 <strong>75%</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：60÷196 ≈ 30.6%；49÷196 = 25%。切细 2 像素多三成 token，切粗一倍省四分之三。</div>
         </div>
-        <div class="step"><div class="step-title">Step 3：摊到每天是多少</div>
-          <table><tr><th>口径</th><th>算式</th><th>结果</th></tr><tr><td>每天可停机</td><td>43.2 ÷ 30</td><td>1.44 min</td></tr><tr><td>折算成秒</td><td>1.44 × 60</td><td>86.4 s</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：43.2÷30 = 1.44 分钟，约 86 秒。一次滚动发布就可能花掉它。</div>
+        <div class="step"><div class="step-title">Step 3：每块覆盖多少像素</div>
+          <table><tr><th>patch</th><th>每块像素</th><th>细节</th></tr><tr><td>32×32</td><td>1,024</td><td>小字、细线易糊</td></tr><tr><td>16×16</td><td>256</td><td>折中</td></tr><tr><td>14×14</td><td>196</td><td>细节保留最多</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：32² = 1,024，16² = 256，14² = 196。每块越大，压进一个向量的内容越杂。</div>
         </div>
-        <div class="step"><div class="step-title">Step 4：换成请求口径更贴近服务</div>
-          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>30 天请求数</td><td>10 × 86,400 × 30</td><td>25,920,000</td></tr><tr><td>允许失败</td><td>× 0.1%</td><td><strong>25,920 个</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：10×86,400×30 = 25,920,000；×0.001 = 25,920。SRE 那个「300 万请求 → 3,000 个错误」是同一算式。</div>
+        <div class="step"><div class="step-title">Step 4：注意力成本跟着涨</div>
+          <table><tr><th>项</th><th>patch 16</th><th>patch 14</th><th>倍数</th></tr><tr><td>token 数</td><td>196</td><td>256</td><td>1.31</td></tr><tr><td>注意力分数</td><td>196² = 38,416</td><td>256² = 65,536</td><td><strong>1.71</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：256² ÷ 196² = 1.71。token 多 31%，两两比较多 71%。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有 SLO 三要素 → 「99.9% / 30 天 / 成功率」立刻变成 43.2 分钟、每天 86 秒；没有 → 「保证可用性」无法验收：不知道算 1 小时还是 1 分钟，也不知道半夜该不该爬起来修。可验收的承诺必须能被算成一个数字。</p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有取舍 → patch 16 是精度与成本的折中；OCR、小字用 14，粗分类可以用 32；没有 → 以为「越细越好」，忽略 token 与注意力成本按平方涨。选 patch 前先看任务：目标里最小的字或线占多少像素？</p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','55-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','55-4')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-55-4" class="llm-section"><button class="llm-btn" onclick="startChat('55-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="55-4"><div class="chat-toolbar"><button onclick="copyChat('55-4')">📋 复制对话</button><button onclick="clearChat('55-4')">🗑 清空</button><button onclick="stopLLM('55-4')" id="stop-btn-55-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('55-4')" id="regenerate-btn-55-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="55-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「SLO 怎么写成数字」有疑问？比如「99.9% 为什么是 43.2 分钟」「SLA 和 SLO 差在哪」？<br><br>告诉我目标值和窗口，我帮你换算成分钟。</div></div><div class="chat-input-row"><textarea data-input="55-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('55-4')}" rows="1" placeholder="例如：99.9% 一个月允许停多久？"></textarea><button onclick="sendLLM('55-4')">发送</button></div></div></div>
+      <div id="tab-ai-55-4" class="llm-section"><button class="llm-btn" onclick="startChat('55-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="55-4"><div class="chat-toolbar"><button onclick="copyChat('55-4')">📋 复制对话</button><button onclick="clearChat('55-4')">🗑 清空</button><button onclick="stopLLM('55-4')" id="stop-btn-55-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('55-4')" id="regenerate-btn-55-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="55-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「patch 大小怎么选」有疑问？比如「32×32 到底丢什么」「OCR 该用多大的 patch」？<br><br>告诉我你的任务和图片尺寸，我帮你算 token 与注意力成本。</div></div><div class="chat-input-row"><textarea data-input="55-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('55-4')}" rows="1" placeholder="例如：patch 16 和 14 差多少？"></textarea><button onclick="sendLLM('55-4')">发送</button></div></div></div>
       <div id="tab-qna-55-4" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('55-4')">🔄 换一批</button></div><div class="qna-list" data-qna="55-4"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 5 ============ -->
   <div class="card" data-card="55-5">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">错误预算花光了，难道要停止服务吗？</div><div class="card-q-hint">提示：想预算花光后的第二天早上，团队该做什么、又不该做什么。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">固定 224 的切法遇到一张 4000×3000 的扫描件，整张缩到 224 后合同小字还看得清吗？为了让小字保住，工程上该怎么切？</div><div class="card-q-hint">提示：先算长边被缩了多少倍，一行 10 像素高的字还剩几像素；再想保留原尺寸要多少 token。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div><strong>错误预算</strong>（error budget）= 1 − SLO，是「这个窗口里允许你坏多久/坏多少次」的额度（SRE Workbook《Implementing SLOs》：the error budget is 100% minus the SLO）。它的用途是决策闸，不是停服开关：SRE Workbook 写得很清楚——预算耗尽（或接近耗尽）时，要按事先写好的 error budget policy 采取动作，把稳定性恢复回来，常见做法就是冻结功能发布、把人力转向可靠性工作。</div>
-      <div class="content-section"><p>上一张算出了 43.2 分钟的额度；这一张回答「额度快用完时到底该做什么」。</p><p><strong>因为</strong>没有预算时只有两种坏结局：一直不敢发版（把自己锁死），或者一直发到出事（预算早已透支没人知道）。<strong>就像</strong>手机流量套餐：剩 90% 时随便刷，剩 5% 时你会先关掉视频——不是不能用，是先把风险高的用法关掉。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>动态分辨率</strong>（dynamic resolution，按原图尺寸切 patch、token 数随分辨率变）：Qwen2-VL 用 675M 参数的 ViT，patch 14×14，再 <strong>2×2 合并</strong>，一个视觉 token 等效覆盖 <strong>28×28</strong> 像素；224×224 图被压成 64+2 = <strong>66 token</strong>（arXiv:2409.12191 §2.1）。<strong>LLaVA-NeXT</strong> 则把图切成网格块，再配一张全局缩略图（官方博客 2024-01-30）。</div>
+      <div class="content-section"><p>上一张在固定 224 里调 patch 大小，这一张换问题：能不能不把整张图压成 224？</p><p>把 4000 的长边缩到 224，缩了 17.9 倍，原本 10 像素高的字只剩 0.56 像素，<strong>必然糊掉</strong>。动态分辨率保留原图尺寸，token 数随分辨率涨。<strong>就像</strong>把整张报纸先缩成邮票、再怪自己看不清标题——信息在缩放那一步就没了。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第五笔账：预算还剩多少、还要烧多久</div>
-        <div class="step"><div class="step-title">Step 1：本月已经花了多少</div>
-          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>30 天预算</td><td>—</td><td>43.2 min</td></tr><tr><td>已用</td><td>—</td><td>38 min</td></tr><tr><td>剩余</td><td>43.2 − 38</td><td><strong>5.2 min</strong></td></tr><tr><td>已花比例</td><td>38 ÷ 43.2</td><td>88.0%</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：43.2−38 = 5.2；38÷43.2 = 0.880。只剩 12% 的额度。</div>
+        <div class="label">🧮 第五笔账：4K 扫描件，缩还是切</div>
+        <div class="step"><div class="step-title">Step 1：缩到 224 会损失多少</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>长边 4000 → 224</td><td>4000 ÷ 224</td><td><strong>17.9 倍</strong></td></tr><tr><td>短边 3000（等比）</td><td>3000 ÷ 17.86</td><td>约 168px</td></tr><tr><td>10px 高的字</td><td>10 ÷ 17.86</td><td>约 <strong>0.56px</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：4000÷224 ≈ 17.86，等比缩放后短边 3000÷17.86 ≈ 168px；10÷17.86 ≈ 0.56px。若强行拉成 224×224，短边要缩 13.4 倍，10px 字约 0.75px——两种口径都看不清。</div>
         </div>
-        <div class="step"><div class="step-title">Step 2：按时间进度，本该花多少</div>
-          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>已过天数</td><td>—</td><td>10 天</td></tr><tr><td>应得额度</td><td>43.2 × 10 ÷ 30</td><td>14.4 min</td></tr><tr><td>实际已花</td><td>—</td><td>38 min</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：43.2×10÷30 = 14.4。前 10 天只「挣到」14.4 分钟，却花掉了 38 分钟。</div>
+        <div class="step"><div class="step-title">Step 2：保留原尺寸要切多少格</div>
+          <table><tr><th>量</th><th>算式</th><th>结果</th></tr><tr><td>横向格数</td><td>⌈4000 ÷ 28⌉</td><td>143</td></tr><tr><td>纵向格数</td><td>⌈3000 ÷ 28⌉</td><td>108</td></tr><tr><td>等效 token 数</td><td>143 × 108</td><td><strong>15,444</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：4000÷28 = 142.86 → 143，3000÷28 = 107.14 → 108，143×108 = 15,444。28×28 已是一个 token 覆盖的像素面积。</div>
         </div>
-        <div class="step"><div class="step-title">Step 3：燃烧速率与耗尽日</div>
-          <table><tr><th>量</th><th>算式</th><th>结果</th></tr><tr><td>燃烧速率</td><td>38 ÷ 14.4</td><td><strong>2.64×</strong></td></tr><tr><td>按此速率撑到</td><td>30 ÷ 2.64</td><td>约 11.4 天</td></tr><tr><td>当月剩下</td><td>30 − 11.4</td><td>约 18.6 天无预算</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：38÷14.4 ≈ 2.64；30÷2.64 ≈ 11.4。2.64 是无量纲倍率，只能乘在 30 天窗口上——拿分钟数直接除倍率会算出错的「16.4 天」。</div>
+        <div class="step"><div class="step-title">Step 3：为什么不再除以 4</div>
+          <table><tr><th>项</th><th>说明</th><th>结果</th></tr><tr><td>28×28 的含义</td><td>已含 2×2 合并后的 token 覆盖面积</td><td>1 格 = 1 token</td></tr><tr><td>4K token</td><td>143 × 108</td><td><strong>15,444</strong></td></tr><tr><td>对照缩到 224</td><td>224 ÷ 28 = 8</td><td>8² = 64，加 2 个特殊 token = 66</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：15,444÷66 ≈ 234。28×28 已是合并后的等效面积，不能再除一次 4。</div>
         </div>
-        <div class="step"><div class="step-title">Step 4：按比例决定动作</div>
-          <table><tr><th>已花比例</th><th>动作</th><th>本例</th></tr><tr><td>&lt; 50%</td><td>正常发版</td><td>—</td></tr><tr><td>50%–80%</td><td>谨慎发版，盯告警</td><td>—</td></tr><tr><td>&gt; 80%</td><td><strong>冻结功能发布，只修稳定性</strong></td><td>88.0% ✓</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">判据：88.0% 落在最后一档，动作是冻结发布——服务照常对外，只是不再叠加新风险。</div>
+        <div class="step"><div class="step-title">Step 4：LLaVA-NeXT 的切块做法</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>网格块</td><td>2 × 2</td><td>4 块</td></tr><tr><td>全局缩略图</td><td>—</td><td>1 张</td></tr><tr><td>总 token（336px 每块 576）</td><td>(4 + 1) × 576</td><td><strong>2,880</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：5×576 = 2,880。官方博客给出的网格配置是 {2×2, 1×{2,3,4}, {2,3,4}×1}，另加一张全局图。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有预算 → 88% 是一张明确的「本周别发版」通知，冻结的是发布而不是服务（运行时 runtime 照常对外）；事先写清 policy，就不用逐次谈判，而是照条款执行；没有 → 要么一直不敢发（创新停滞），要么一直发到出事（预算早透支而无人察觉）。预算是把「可靠性 vs 迭代速度」这笔账提前谈好，而不是事故发生后才吵。</p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有动态分辨率 / 切块 → 小字保住，token 随分辨率涨；没有 → 省 token 但细节先死。判据：任务依赖小字、细线、版面（合同、发票、表格）就该上动态分辨率；只判断「有没有猫」，224 的 66 token 足够。切法不是越贵越好，而是<strong>按目标里最小可辨元素</strong>反推分辨率。</p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','55-5')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','55-5')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-55-5" class="llm-section"><button class="llm-btn" onclick="startChat('55-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="55-5"><div class="chat-toolbar"><button onclick="copyChat('55-5')">📋 复制对话</button><button onclick="clearChat('55-5')">🗑 清空</button><button onclick="stopLLM('55-5')" id="stop-btn-55-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('55-5')" id="regenerate-btn-55-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="55-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「错误预算怎么用」有疑问？比如「花光了要不要停服」「燃烧速率怎么算」？<br><br>告诉我预算和已用时长，我帮你算还剩多少、该不该冻结发布。</div></div><div class="chat-input-row"><textarea data-input="55-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('55-5')}" rows="1" placeholder="例如：30 天预算 43.2 分钟，已用 38 分钟怎么办？"></textarea><button onclick="sendLLM('55-5')">发送</button></div></div></div>
+      <div id="tab-ai-55-5" class="llm-section"><button class="llm-btn" onclick="startChat('55-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="55-5"><div class="chat-toolbar"><button onclick="copyChat('55-5')">📋 复制对话</button><button onclick="clearChat('55-5')">🗑 清空</button><button onclick="stopLLM('55-5')" id="stop-btn-55-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('55-5')" id="regenerate-btn-55-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="55-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「动态分辨率」有疑问？比如「Qwen2-VL 的 66 token 怎么来的」「切块和缩略图各管什么」？<br><br>把你的扫描件尺寸发我，我帮你算缩到 224 和保留原图各要多少 token。</div></div><div class="chat-input-row"><textarea data-input="55-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('55-5')}" rows="1" placeholder="例如：4000×3000 的图该切还是该缩？"></textarea><button onclick="sendLLM('55-5')">发送</button></div></div></div>
       <div id="tab-qna-55-5" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('55-5')">🔄 换一批</button></div><div class="qna-list" data-qna="55-5"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 6 ============ -->
   <div class="card" data-card="55-6">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">从 demo 跨到「服务」，上线前必须先算清哪些量？</div><div class="card-q-hint">提示：把前五张卡各抽出一条「不知道就会翻车」的量，凑成一张最小的上线清单。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">一张 4000×3000 的扫描件按 28×28 的等效 patch 切，最后要占多少 token？和一篇 1000 字的文章比，谁更占上下文？</div><div class="card-q-hint">提示：先算能切多少个格子，再按 2×2 合并除以 4；1000 汉字约 1,500 token。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>这一部分的主线是「一个能跑通的 demo，要过哪几道关才算产品」。第 55 课是第一道关——<strong>服务层</strong>。它只回答三个问题：接得住吗（容量）、慢在哪（延迟分段）、承诺兑现了吗（SLO 与错误预算）。后面五课（缓存、路由、护栏、可观测、单位经济）都建立在这三个量之上：缓存改变的是 W 与 TPOT，护栏改变的是 W，路由改变的是单价。</div>
-      <div class="content-section"><p>前面五张卡分别算了容量、两段延迟、分位数、SLO 和错误预算；这一张收口成一张清单。</p><p><strong>因为</strong>这三样各管一件事，缺哪样就有一类问题查不出来：缺容量账机器买少、缺延迟分解优化打偏、缺 SLO 取舍没判据。<strong>就像</strong>开车前看三块表——油量、车速、水温；少看一块车照样能开，但坏的时候你不知道坏在哪。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div>视觉 token 和文本 token 共用<strong>同一个上下文预算</strong>：图占得多，能放的历史、工具返回、输出就越少。Qwen2-VL 用 2×2 合并做<strong>视觉 token 压缩</strong>，把 token 压到四分之一（arXiv:2409.12191）；一张 336px 图在 LLaVA 口径下是 576 token。</div>
+      <div class="content-section"><p>上一张看到动态分辨率把 4K 图切成上万格，这一张把它换算成账单。</p><p><strong>因为</strong>窗口是固定的，视觉 token 每多一个，文字就少一个位置。<strong>就像</strong>手机存储——照片越清晰，能存的张数越少。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第六笔账：三样东西各对应哪个数</div>
-        <div class="step"><div class="step-title">Step 1：三个数一览</div>
-          <table><tr><th>要补的</th><th>算出来的数</th><th>回答什么</th></tr><tr><td>容量估算</td><td>10 × 2 = <strong>20 并发槽</strong></td><td>接得住吗</td></tr><tr><td>延迟拆解</td><td>TTFT 0.8 s / TPOT 0.0302 s</td><td>慢在哪段</td></tr><tr><td>SLO 与预算</td><td>99.9%/30 天 = <strong>43.2 min</strong></td><td>承诺兑现了吗</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">三个数用的是同一套输入（10 req/s、输出 200 token），但容量那笔按短请求 W=2 s 估、延迟那笔按长输出端到端 6.8 s 估——真实系统要按各自的请求画像分别算，不能拿一个数套所有场景。</div>
+        <div class="label">🧮 第六笔账：一张 4K 图顶几篇文章</div>
+        <div class="step"><div class="step-title">Step 1：先算等效 patch 数</div>
+          <table><tr><th>量</th><th>算式</th><th>结果</th></tr><tr><td>横向</td><td>⌈4000 ÷ 28⌉</td><td>143</td></tr><tr><td>纵向</td><td>⌈3000 ÷ 28⌉</td><td>108</td></tr><tr><td>合计</td><td>143 × 108</td><td><strong>15,444</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：143×108 = 15,444。</div>
         </div>
-        <div class="step"><div class="step-title">Step 2：缺容量账会怎样</div>
-          <table><tr><th>项</th><th>数值</th></tr><tr><td>实际槽数</td><td>4</td></tr><tr><td>需要槽数</td><td>20</td></tr><tr><td>只有需求的</td><td>4 ÷ 20 = 20%</td></tr><tr><td>每分钟积压</td><td><strong>480 个</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：4÷20 = 20%；(10−2)×60 = 480。缺口在平均值上几乎看不出来，只在 P99 和队列长度上炸。</div>
+        <div class="step"><div class="step-title">Step 2：28×28 已是 token 面积</div>
+          <table><tr><th>项</th><th>说明</th><th>结果</th></tr><tr><td>一个 token 覆盖</td><td>28×28 像素（ViT 14×14 + 2×2 合并）</td><td>1 格 = 1 token</td></tr><tr><td>4K token</td><td>143 × 108</td><td><strong>15,444</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：143×108 = 15,444。28×28 已经包含 2×2 合并，不能再除 4。</div>
         </div>
-        <div class="step"><div class="step-title">Step 3：缺延迟分解会怎样</div>
-          <table><tr><th>优化对象</th><th>可省</th><th>占总时长</th></tr><tr><td>prefill（TTFT）</td><td>最多 0.8 s</td><td>11.8%</td></tr><tr><td>decode（TPOT）</td><td>最多 6.0 s</td><td><strong>88.2%</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：0.8÷6.8 = 11.8%；6.0÷6.8 = 88.2%。优化错了段，投入全打水漂。</div>
+        <div class="step"><div class="step-title">Step 3：和千字文比</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>1000 汉字</td><td>1000 × 1.5</td><td>1,500 token</td></tr><tr><td>一张 4K 图</td><td>15,444 ÷ 1,500</td><td><strong>10.3 篇</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：15,444÷1,500 ≈ 10.3。一张扫描件顶十篇千字文。</div>
         </div>
-        <div class="step"><div class="step-title">Step 4：缺 SLO 会怎样</div>
-          <table><tr><th>情况</th><th>有 SLO</th><th>没有 SLO</th></tr><tr><td>已花 38 / 43.2 分钟</td><td>88%，冻结发布</td><td>「好像有点多？」</td></tr><tr><td>该不该半夜修</td><td>按预算判</td><td>凭感觉</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">判据：预算给了「要不要冒险」一个可引用的数字，避免每次靠嗓门决定。</div>
+        <div class="step"><div class="step-title">Step 4：换成 336px 小图呢</div>
+          <table><tr><th>口径</th><th>token</th><th>相当于千字文</th></tr><tr><td>336px（LLaVA 14px patch）</td><td>24² = 576</td><td>576 ÷ 1,500 ≈ <strong>0.38 篇</strong></td></tr><tr><td>336px（Qwen 28×28 等效）</td><td>12² = 144，加 2 = 146</td><td>146 ÷ 1,500 ≈ 0.10 篇</td></tr><tr><td>4K 扫描件（Qwen 28×28）</td><td>15,444</td><td>10.3 篇</td></tr><tr><td>同口径倍数（4K ÷ 336px Qwen）</td><td>15,444 ÷ 146</td><td><strong>105.8 倍</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：12² = 144，144+2 = 146；15,444÷146 ≈ 105.8。跨模型只比同口径：576 与 15,444 不是同一个编码器，不能直接相除。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有这三样 → demo 可以上线，出问题能定位：是接不住（容量）、慢在某段（TTFT/TPOT）、还是预算透支（SLO）。没有 → 上线后只能靠「用户骂了才修」。下一课换问题：既然每次请求都要重算同一段系统提示，这笔钱能不能不付第二遍？</p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有动态分辨率 → 4K 扫描件 15,444 token，小字保住，但一张图顶 10.3 篇千字文；没有 → 缩到 224 只要 66 token，字却看不清。「切得细」不是免费：分辨率翻倍，token 翻 4 倍。第 56 课接着算：VLM 怎么把这上万个视觉 token 压下去，编码器、投影层、语言模型又怎么组装。</p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','55-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','55-6')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-55-6" class="llm-section"><button class="llm-btn" onclick="startChat('55-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="55-6"><div class="chat-toolbar"><button onclick="copyChat('55-6')">📋 复制对话</button><button onclick="clearChat('55-6')">🗑 清空</button><button onclick="stopLLM('55-6')" id="stop-btn-55-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('55-6')" id="regenerate-btn-55-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="55-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「上线清单」有疑问？比如「三个数先算哪个」「小流量也要 SLO 吗」？<br><br>告诉我你的服务规模，我帮你排补齐顺序。</div></div><div class="chat-input-row"><textarea data-input="55-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('55-6')}" rows="1" placeholder="例如：刚上线的小服务，先补什么？"></textarea><button onclick="sendLLM('55-6')">发送</button></div></div></div>
+      <div id="tab-ai-55-6" class="llm-section"><button class="llm-btn" onclick="startChat('55-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="55-6"><div class="chat-toolbar"><button onclick="copyChat('55-6')">📋 复制对话</button><button onclick="clearChat('55-6')">🗑 清空</button><button onclick="stopLLM('55-6')" id="stop-btn-55-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('55-6')" id="regenerate-btn-55-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="55-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「一张图多贵」有疑问？比如「3,861 token 怎么算的」「4K 图能不能压到 1,000 token 以内」？<br><br>把你的图片尺寸发我，我按 28×28 等效口径帮你算。</div></div><div class="chat-input-row"><textarea data-input="55-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('55-6')}" rows="1" placeholder="例如：一张 4K 扫描件到底值多少 token？"></textarea><button onclick="sendLLM('55-6')">发送</button></div></div></div>
       <div id="tab-qna-55-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('55-6')">🔄 换一批</button></div><div class="qna-list" data-qna="55-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <div class="footer-nav">
-    <p style="font-size:14px;">第 55 课完成 · 第十部分「生产系统与产品化」第一课</p>
-    <a href="#" onclick="switchLesson(54);return false;">← 上一课：怎么组合与选型</a>
-    <a href="#" onclick="switchLesson(56);return false;">下一课：三层缓存 →</a>
+    <p style="font-size:14px;">第 55 课完成 · patch、分辨率与 token 的乘法关系</p>
+    <a href="#" onclick="switchLesson(54);return false;">← 上一课：多模态为什么难</a>
+    <a href="#" onclick="switchLesson(56);return false;">下一课：VLM 怎么组装 →</a>
   </div></div>

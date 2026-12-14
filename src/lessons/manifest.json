@@ -213,154 +213,154 @@
       "file": "lesson-35.html"
     },
     {
-      "id": 36,
-      "display": 36,
-      "title": "后训练范式地图",
-      "file": "lesson-36.html"
-    },
-    {
-      "id": 37,
-      "display": 37,
-      "title": "奖励模型",
-      "file": "lesson-37.html"
-    },
-    {
-      "id": 38,
-      "display": 38,
-      "title": "RLHF 与 PPO",
-      "file": "lesson-38.html"
-    },
-    {
-      "id": 39,
-      "display": 39,
-      "title": "DPO",
-      "file": "lesson-39.html"
-    },
-    {
-      "id": 40,
-      "display": 40,
-      "title": "DPO 变体族",
-      "file": "lesson-40.html"
-    },
-    {
       "id": 41,
       "display": 41,
-      "title": "在线与无参考优化",
+      "title": "后训练范式地图",
       "file": "lesson-41.html"
     },
     {
       "id": 42,
       "display": 42,
-      "title": "推理强化",
+      "title": "奖励模型",
       "file": "lesson-42.html"
     },
     {
       "id": 43,
       "display": 43,
-      "title": "前沿收口与选型判据",
+      "title": "RLHF 与 PPO",
       "file": "lesson-43.html"
     },
     {
       "id": 44,
       "display": 44,
-      "title": "Harness 运行时",
+      "title": "DPO",
       "file": "lesson-44.html"
     },
     {
       "id": 45,
       "display": 45,
-      "title": "Rule 规则",
+      "title": "DPO 变体族",
       "file": "lesson-45.html"
     },
     {
       "id": 46,
       "display": 46,
-      "title": "Skill 技能",
+      "title": "在线与无参考优化",
       "file": "lesson-46.html"
     },
     {
       "id": 47,
       "display": 47,
-      "title": "标准生态",
+      "title": "推理强化",
       "file": "lesson-47.html"
     },
     {
       "id": 48,
       "display": 48,
-      "title": "四种设计哲学与选型",
+      "title": "前沿收口与选型判据",
       "file": "lesson-48.html"
     },
     {
       "id": 49,
       "display": 49,
-      "title": "多模态为什么难",
+      "title": "Harness 运行时",
       "file": "lesson-49.html"
     },
     {
       "id": 50,
       "display": 50,
-      "title": "图怎么变成 token",
+      "title": "Rule 规则",
       "file": "lesson-50.html"
     },
     {
       "id": 51,
       "display": 51,
-      "title": "VLM 怎么组装",
+      "title": "Skill 技能",
       "file": "lesson-51.html"
     },
     {
       "id": 52,
       "display": 52,
-      "title": "长上下文为什么难",
+      "title": "标准生态",
       "file": "lesson-52.html"
     },
     {
       "id": 53,
       "display": 53,
-      "title": "长上下文怎么跑得动",
+      "title": "四种设计哲学与选型",
       "file": "lesson-53.html"
     },
     {
       "id": 54,
       "display": 54,
-      "title": "怎么组合与选型",
+      "title": "多模态为什么难",
       "file": "lesson-54.html"
     },
     {
       "id": 55,
       "display": 55,
-      "title": "服务层与容量估算",
+      "title": "图怎么变成 token",
       "file": "lesson-55.html"
     },
     {
       "id": 56,
       "display": 56,
-      "title": "三层缓存",
+      "title": "VLM 怎么组装",
       "file": "lesson-56.html"
     },
     {
       "id": 57,
       "display": 57,
-      "title": "路由与网关",
+      "title": "长上下文为什么难",
       "file": "lesson-57.html"
     },
     {
       "id": 58,
       "display": 58,
-      "title": "两道闸",
+      "title": "长上下文怎么跑得动",
       "file": "lesson-58.html"
     },
     {
       "id": 59,
       "display": 59,
-      "title": "可观测与在线评测",
+      "title": "怎么组合与选型",
       "file": "lesson-59.html"
     },
     {
       "id": 60,
       "display": 60,
-      "title": "成本与单位经济学",
+      "title": "服务层与容量估算",
       "file": "lesson-60.html"
+    },
+    {
+      "id": 61,
+      "display": 61,
+      "title": "三层缓存",
+      "file": "lesson-61.html"
+    },
+    {
+      "id": 62,
+      "display": 62,
+      "title": "路由与网关",
+      "file": "lesson-62.html"
+    },
+    {
+      "id": 63,
+      "display": 63,
+      "title": "两道闸",
+      "file": "lesson-63.html"
+    },
+    {
+      "id": 64,
+      "display": 64,
+      "title": "可观测与在线评测",
+      "file": "lesson-64.html"
+    },
+    {
+      "id": 65,
+      "display": 65,
+      "title": "成本与单位经济学",
+      "file": "lesson-65.html"
     }
   ]
 }

@@ -1,0 +1,229 @@
+<div class="main-container">
+
+
+  <div class="lesson-intro">
+    <h2>第 64 课：可观测与在线评测</h2>
+    <p class="subtitle">第 63 课把不该出去的答案拦住了，但拦不住的、拦错的、以及「合规却答错」的，都还在线上跑。这一课换问题：<strong>线上答错了，你怎么知道？</strong> 三件事——<strong>记 trace</strong>（还原现场）、<strong>收反馈</strong>（显式 + 隐式 + 抽检）、<strong>建回归集</strong>（把 bad case 钉住），最后算清观测自己一个月要花多少钱。</p>
+
+    <div class="lesson-goal">
+      <div class="goal-label">🎯 学完这 6 步你将能够：</div>
+      <div class="goal-text">① 说清「HTTP 200」与「答案正确」为什么是两套指标<br>② 列出一次请求必须记下的六个字段，并说出各缺一个会查不出什么<br>③ 给出可执行的抽样方案，并用置信区间说明「90%」到底有多准</div>
+    </div>
+
+    <div class="roadmap">
+      <div class="roadmap-title">🗺 本节推理链（6 步：全绿为什么还挨骂 → 记什么现场 → 质量信号从哪来 → 抽多少才够 → 怎么不复发 → 观测花多少钱）</div>
+      <div class="roadmap-flow">
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">要让系统在线上被信任，必须先承认「返回了」不等于「答对了」——token 级的成功只能证明链路通了，不能证明语义对。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">所以要能还原现场：一次请求必须留下 prompt 版本、模型版本、命中文档、token 用量、延迟分段与护栏判定，少一样就有一类事故查不出来。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">于是还要有三路质量信号：显式反馈回收率只有 1%，因此必须补隐式行为与人工抽检；它们几乎不额外花 token，却能把覆盖率抬到 5.89%。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">所以要给抽检配上置信区间：200 条只能把 90% 说成 ±4.2%，要把区间压一半就得 800 条，token 与人力都翻四倍。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">因此 bad case 必须沉淀成回归集：300 条起步、每周加 20 条，每次上线跑固定的 560 条，约 56 万输入 token。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">于是要算观测自己的账：trace 与 judge 的 token 成本很便宜、人工抽检最贵，最小闭环是 trace + judge + 50 条抽检，月成本约 $765。</span></div>
+      </div>
+    </div>
+
+    <div class="meta-tags"><span class="meta-tag">trace</span><span class="meta-tag">质量信号</span><span class="meta-tag">置信区间</span><span class="meta-tag">在线评测</span><span class="meta-tag">回归集</span><span class="meta-tag">bad case</span></div>
+  </div>
+
+  <!-- ============ CARD 1 ============ -->
+  <div class="card" data-card="64-1">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">监控面板全绿、错误率只有 0.1%，为什么用户还在投诉？</div><div class="card-q-hint">提示：先问「200 OK 证明了什么」，再问它没证明什么。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>Chip Huyen《Building A Generative AI Platform》（2024-07-25）把 <strong>observability</strong> 定义为 "gain visibility into your system for monitoring and debugging"，并强调 "Evaluation is necessary at every step of the development process."。痛点是：传统监控只看 HTTP 状态码与延迟，而大模型应用多了一类「请求成功、答案错误」的失败——它在所有面板上都是绿的。</div>
+      <div class="content-section"><p>第 63 课的护栏能拦下违规与格式错，但拦不住「合规却答错」。这一课先看清面板为什么全绿。</p><p><strong>因为</strong>可用性与正确性是两套指标：前者问「服务有没有返回」，后者问「答案对不对」。<strong>就像</strong>餐厅出餐快不等于菜好吃——出餐时间可以仪表化，好不好吃只能尝。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第一笔账：全绿面板下面藏着多少错</div>
+        <div class="step"><div class="step-title">Step 1：两套指标各回答什么</div>
+          <table><tr><th>指标</th><th>回答什么</th><th>200 时是否满足</th></tr><tr><td>可用性</td><td>服务有没有返回</td><td>是</td></tr><tr><td>延迟</td><td>多快返回</td><td>是</td></tr><tr><td>正确性</td><td>答案对不对</td><td><strong>不一定</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：前两项由网关与监控天然采集，第三项没有任何现成指标，必须自己造。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：一天有多少「成功但错」</div>
+          <table><tr><th>项</th><th>值</th></tr><tr><td>日请求</td><td>10,000</td></tr><tr><td>HTTP 错误</td><td>10 次（0.1%）</td></tr><tr><td>面板状态</td><td>全绿</td></tr><tr><td>实际答错（示意 8%）</td><td><strong>800 次</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：10,000×8% = 800。这 800 次在监控里都是「成功的 200」，一次告警都不会响。按每请求 1,000 输入 token + 300 输出 token 计，这 800 次照样产生 800×1,300 = 104 万 token 的计费。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：用户察觉的比例</div>
+          <table><tr><th>项</th><th>值</th></tr><tr><td>答错</td><td>800 次</td></tr><tr><td>用户察觉并投诉（示意 5%）</td><td>40 次</td></tr><tr><td>没被察觉的错误</td><td><strong>760 次</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：800×5% = 40；800−40 = 760。投诉只是冰山露出水面的 5%，靠它做质量改进等于抽样偏差最大化。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：质量信号能覆盖多少</div>
+          <table><tr><th>来源</th><th>覆盖率（示意）</th><th>日条数</th></tr><tr><td>显式反馈</td><td>1%</td><td>100</td></tr><tr><td>人工抽检</td><td>2%</td><td>200</td></tr><tr><td>合计</td><td>3%</td><td>300</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：1%+2% = 3%；10,000×3% = 300 次请求被打上标签。按答错率 8% 折算，这 300 次里约 24 次是答错的——覆盖率是「请求级」，不是「错误级」。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有质量信号 → 10,000 次里约 300 次被打上标签，其中约 24 次是答错的，才有改进的原料；没有 → 面板永远全绿，直到投诉量涨到老板看得见——那时你连「哪一类错了」都答不出来。下一张讲怎么把现场留下来。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','64-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','64-1')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-64-1" class="llm-section"><button class="llm-btn" onclick="startChat('64-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="64-1"><div class="chat-toolbar"><button onclick="copyChat('64-1')">📋 复制对话</button><button onclick="clearChat('64-1')">🗑 清空</button><button onclick="stopLLM('64-1')" id="stop-btn-64-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('64-1')" id="regenerate-btn-64-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="64-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「面板全绿还挨骂」有疑问？比如「怎么给正确性建指标」「8% 答错率怎么估」？<br><br>告诉我你的场景与日请求量，我帮你算覆盖。 </div></div><div class="chat-input-row"><textarea data-input="64-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('64-1')}" rows="1" placeholder="例如：一天一万次请求，错误率 0.1%，还要做质量监控吗？"></textarea><button onclick="sendLLM('64-1')">发送</button></div></div></div>
+      <div id="tab-qna-64-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('64-1')">🔄 换一批</button></div><div class="qna-list" data-qna="64-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 2 ============ -->
+  <div class="card" data-card="64-2">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">一次请求要记哪些字段，才能在出事后还原现场？</div><div class="card-q-hint">提示：假设你只能看一条日志，最需要看到哪几样？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>trace</strong>（调用链记录）是一次请求从进来到返回的完整留痕。Chip Huyen 把 observability 的目的写成 "gain visibility into your system for monitoring and debugging"——注意是 monitoring <em>and</em> debugging：前者看趋势，后者要能回到单条请求。痛点是：多数团队只记了请求体和响应体，出事时不知道是模型升级、检索错、还是护栏改写的。</div>
+      <div class="content-section"><p>上一张说质量信号要自己造，而信号的第一层原料就是 trace。</p><p><strong>因为</strong>线上事故几乎都无法复现：同样的输入第二天可能就正常了。<strong>就像</strong>行车记录仪——不是为了每天看，而是出事那一刻能回放。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第二笔账：六个字段各挡一类查不出的问题</div>
+        <div class="step"><div class="step-title">Step 1：必记字段清单</div>
+          <table><tr><th>字段</th><th>能回答什么</th></tr><tr><td>prompt 版本 + 模型版本</td><td>是不是某次升级导致的</td></tr><tr><td>检索命中的 doc id</td><td>是检索错了还是生成错了</td></tr><tr><td>输入/输出 token 数</td><td>成本、截断、超长</td></tr><tr><td>TTFT / TPOT</td><td>慢在 prefill 还是 decode</td></tr><tr><td>护栏判定</td><td>答案是否被改写或拒答</td></tr><tr><td>单次成本</td><td>谁在烧钱</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：六个字段分别对应「升级 / 检索 / 长度 / 延迟 / 护栏 / 成本」六类事故，少一个就有一类只能靠猜。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：缺字段的后果</div>
+          <table><tr><th>缺哪个</th><th>查不出什么</th></tr><tr><td>模型版本</td><td>升级与质量变化的相关性</td></tr><tr><td>doc id</td><td>检索错 vs 生成错</td></tr><tr><td>护栏判定</td><td>是不是被改写后才「看起来不对」</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：三类里最常被漏的是护栏判定——它让同一段输出有两种来源，却都不在业务日志里。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：记录本身的存储成本</div>
+          <table><tr><th>项</th><th>值</th></tr><tr><td>单条 trace（示意）</td><td>2 KB</td></tr><tr><td>日 10,000 次</td><td>20 MB/天</td></tr><tr><td>30 天</td><td>600 MB</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：2 KB×10,000 = 20,000 KB = 20 MB；20×30 = 600 MB。按 $0.02/GB 算是每月约 $0.012——存储从来不是瓶颈。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：采样策略</div>
+          <table><tr><th>请求类型</th><th>记录率</th><th>日条数</th></tr><tr><td>正常请求</td><td>10%</td><td>1,000</td></tr><tr><td>错误 / 慢请求 / 带负反馈</td><td>100%</td><td>约 1,000</td></tr><tr><td>合计</td><td>—</td><td>约 2,000</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：正常 9,000×10% = 900，加上异常与负反馈约 1,100，合计约 2,000 条/天。异常必须全记，正常才可采样。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有这六个字段 → 一次投诉能在十分钟内定位到「升级 / 检索 / 长度 / 延迟 / 护栏 / 成本」中的哪一类；没有 → 只能尝试复现，复现不出来就结案，同样的错下周再来一次。下一张讲质量标签从哪来。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','64-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','64-2')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-64-2" class="llm-section"><button class="llm-btn" onclick="startChat('64-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="64-2"><div class="chat-toolbar"><button onclick="copyChat('64-2')">📋 复制对话</button><button onclick="clearChat('64-2')">🗑 清空</button><button onclick="stopLLM('64-2')" id="stop-btn-64-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('64-2')" id="regenerate-btn-64-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="64-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「trace 要记什么」有疑问？比如「记不记完整 prompt」「隐私怎么处理」「采样多少」？<br><br>说说你的排障经历，我帮你补字段。</div></div><div class="chat-input-row"><textarea data-input="64-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('64-2')}" rows="1" placeholder="例如：用户说答错了，我要看哪些字段？"></textarea><button onclick="sendLLM('64-2')">发送</button></div></div></div>
+      <div id="tab-qna-64-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('64-2')">🔄 换一批</button></div><div class="qna-list" data-qna="64-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 3 ============ -->
+  <div class="card" data-card="64-3">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">线上答错了，质量标签到底从哪来？</div><div class="card-q-hint">提示：除了让用户点赞点踩，还有哪些行为能当作信号？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>质量标签有三路来源：<strong>显式反馈</strong>（点赞/点踩）、<strong>隐式反馈</strong>（重问、复制、转人工等行为）、<strong>人工抽检</strong>。Chip Huyen 在文中强调评测要贯穿每一步；「用户反馈」本身不是该文的一节，本课把它按工程口径拆成三路信号。痛点是：显式反馈的回收率非常低（本课按 1% 示意，必须用自己的埋点验证），而且只有极端满意或极端不满的人才会点，分布本身就是偏的。</div>
+      <div class="content-section"><p>上一张把现场留下来了；这一张给这些请求打上「对/错」的标签。</p><p><strong>因为</strong>没有标签就没有准确率，只有轶事。<strong>就像</strong>饭店只靠顾客主动投诉来评价菜品——投诉的人永远是少数，而且口味偏极端。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第三笔账：三路信号能覆盖多少请求</div>
+        <div class="step"><div class="step-title">Step 1：三路各自的量级（示意）</div>
+          <table><tr><th>信号</th><th>覆盖率</th><th>日条数</th></tr><tr><td>显式反馈</td><td>1%</td><td>100</td></tr><tr><td>隐式负信号</td><td>3%</td><td>300</td></tr><tr><td>人工抽检</td><td>2%</td><td>200</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：10,000×1% = 100；×3% = 300；×2% = 200。三路合计 600 条，但会有重叠。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：去重后的覆盖</div>
+          <table><tr><th>合并到</th><th>覆盖率</th><th>日条数</th></tr><tr><td>只有显式</td><td>1.0%</td><td>100</td></tr><tr><td>+ 隐式</td><td>3.97%</td><td>397</td></tr><tr><td>+ 抽检</td><td><strong>5.89%</strong></td><td>589</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：1%+3%−1%×3% = 3.97%；3.97%+2%−3.97%×2% ≈ 5.89%。假设三路相互独立，重叠只有一小部分。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：隐式信号怎么定义</div>
+          <table><tr><th>行为</th><th>判定</th><th>可靠性</th></tr><tr><td>10 秒内重问相似问题</td><td>负</td><td>高</td></tr><tr><td>复制答案</td><td>正（弱）</td><td>中</td></tr><tr><td>转人工</td><td>负（强）</td><td>高</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：隐式信号不需要额外调用模型，按 token 算几乎为零；它的问题不是成本，是含义模糊（复制也可能是复制去吐槽）。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：显式反馈为什么不能直接当准确率</div>
+          <table><tr><th>问题</th><th>后果</th></tr><tr><td>只有极端用户会点</td><td>两端采样，中间全丢</td></tr><tr><td>满意的人不点</td><td>点踩占比被高估</td></tr><tr><td>点踩后用户流失</td><td>后续标签消失</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：显式反馈适合做「召回线索」（去哪找 bad case），不适合直接做「准确率分母」。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有三路 → 一天约 589 次请求带质量标签，足够捞出主要错误类型；只有显式反馈 → 100 条且分布偏，用它算准确率会系统性偏高或偏低。下一张算抽检要抽多少条。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','64-3')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','64-3')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-64-3" class="llm-section"><button class="llm-btn" onclick="startChat('64-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="64-3"><div class="chat-toolbar"><button onclick="copyChat('64-3')">📋 复制对话</button><button onclick="clearChat('64-3')">🗑 清空</button><button onclick="stopLLM('64-3')" id="stop-btn-64-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('64-3')" id="regenerate-btn-64-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="64-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「质量标签」有疑问？比如「隐式信号怎么埋点」「点踩率能当准确率吗」？<br><br>说说你的产品形态，我帮你选三路信号。</div></div><div class="chat-input-row"><textarea data-input="64-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('64-3')}" rows="1" placeholder="例如：没有点赞功能，怎么知道答错了？"></textarea><button onclick="sendLLM('64-3')">发送</button></div></div></div>
+      <div id="tab-qna-64-3" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('64-3')">🔄 换一批</button></div><div class="qna-list" data-qna="64-3"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 4 ============ -->
+  <div class="card" data-card="64-4">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">抽多少条，才敢说「准确率 90%」？</div><div class="card-q-hint">提示：先想「200 条里错 20 条」和「20,000 条里错 2,000 条」，可信度一样吗？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>准确率是一个<strong>比例估计</strong>，用样本估总体时天然有误差；<strong>置信区间</strong>就是用一个区间（而不是一个点）来表述这个估计。95% 置信区间的近似半宽是 1.96×√(p(1−p)/n)：样本量翻四倍，半宽才减半。痛点是：周报里常见的「准确率 90%」往往只有几十条样本，实际可能是 82%–97%，却没人写区间。</div>
+      <div class="content-section"><p>上一张说三路信号能覆盖 5.89%；这一张算这点样本能支撑多细的结论。</p><p><strong>因为</strong>样本越少，点估计越像掷骰子。<strong>就像</strong>只尝一勺汤就说整锅咸淡——勺子越小，越容易被一撮盐骗到。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第四笔账：样本量与置信区间</div>
+        <div class="step"><div class="step-title">Step 1：p=90% 时不同样本量的半宽</div>
+          <table><tr><th>样本量 n</th><th>95% 半宽</th><th>可写成的结论</th></tr><tr><td>100</td><td>±5.9%</td><td>90%±5.9%</td></tr><tr><td>200</td><td>±4.2%</td><td>90%±4.2%</td></tr><tr><td>400</td><td>±2.9%</td><td>90%±2.9%</td></tr><tr><td>1,000</td><td>±1.9%</td><td>90%±1.9%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：1.96×√(0.9×0.1÷100) = 1.96×0.03 = 0.0588；n=200 时 1.96×0.0212 = 0.0416；n=400 时 1.96×0.015 = 0.0294。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：要把区间压一半，样本要翻几倍</div>
+          <table><tr><th>目标半宽</th><th>需要 n</th><th>相对 200</th></tr><tr><td>±4.2%</td><td>200</td><td>1×</td></tr><tr><td>±2.1%</td><td>800</td><td>4×</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：半宽 ∝ 1/√n，减半就要 n×4。想从 ±4.2% 做到 ±2.1%，抽检量从 200 涨到 800。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：抽检的人力账</div>
+          <table><tr><th>项</th><th>值</th></tr><tr><td>每条人工判（示意）</td><td>60 s</td></tr><tr><td>200 条/天</td><td>3.3 小时/天</td></tr><tr><td>800 条/天</td><td>13.3 小时/天</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：200×60 = 12,000 s = 3.33 小时；800×60 = 48,000 s = 13.3 小时。人工判不吃 token，但要按分钟计人力——这正是它比 judge 贵 250 倍的原因。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：抽样方式决定结论能不能用</div>
+          <table><tr><th>方式</th><th>偏差</th><th>适合</th></tr><tr><td>纯随机</td><td>无系统偏差</td><td>报总体准确率</td></tr><tr><td>只抽投诉</td><td>严重高估错误率</td><td>找 bad case 类型</td></tr><tr><td>按场景分层</td><td>每层可单独报</td><td>定位哪类最差</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：报总体用随机抽，找问题用投诉与负反馈，定位用分层——三种目的的抽样方式不同，不能混。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有区间 → 你会写「90%±4.2%（n=200）」别人能判断可信度；没有 → 写「准确率 90%」，读者会当成精确值，下一次换 200 条可能变成 86% 或 94%，团队就开始怀疑评测本身。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','64-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','64-4')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-64-4" class="llm-section"><button class="llm-btn" onclick="startChat('64-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="64-4"><div class="chat-toolbar"><button onclick="copyChat('64-4')">📋 复制对话</button><button onclick="clearChat('64-4')">🗑 清空</button><button onclick="stopLLM('64-4')" id="stop-btn-64-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('64-4')" id="regenerate-btn-64-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="64-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「置信区间」有疑问？比如「200 条够不够」「为什么翻四倍才减半」？<br><br>告诉我你的目标精度，我帮你算样本量。</div></div><div class="chat-input-row"><textarea data-input="64-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('64-4')}" rows="1" placeholder="例如：想说明准确率在 88% 以上，要抽多少条？"></textarea><button onclick="sendLLM('64-4')">发送</button></div></div></div>
+      <div id="tab-qna-64-4" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('64-4')">🔄 换一批</button></div><div class="qna-list" data-qna="64-4"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 5 ============ -->
+  <div class="card" data-card="64-5">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">这次修好了，下次上线怎么保证不复发？</div><div class="card-q-hint">提示：把这次踩到的坑，变成下次一定要跑的一段固定检查。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>回归集</strong>（regression set）是把历史 bad case 固定下来、每次上线前必跑的一组样本。<strong>bad case</strong> 指已确认答错的请求。Chip Huyen 的原话是 "Evaluation is necessary at every step of the development process."——回归集就是把这句话变成流水线上的一次固定执行。痛点是：团队修完就删 case，下个月换个 prompt 又踩同一个坑。</div>
+      <div class="content-section"><p>上一张给了抽检的置信区间；这一张把抽检里发现的错钉住。</p><p><strong>因为</strong>一次修复只对「这一类输入」有效，而没人记得住所有类。<strong>就像</strong>疫苗：不是治这次感冒，而是把病原记下来，下次提前防。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第五笔账：回归集要多大、跑一次多少钱</div>
+        <div class="step"><div class="step-title">Step 1：回归集怎么长大</div>
+          <table><tr><th>项</th><th>值</th></tr><tr><td>初始规模</td><td>300 条</td></tr><tr><td>每周新增 bad case</td><td>20 条</td></tr><tr><td>3 个月后</td><td>约 560 条</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：300+20×13 = 560。一周新增 20 条，对应日均抽检 200 条里约 1.4% 被确认成可复用 case（200×7×1.4% ≈ 20）。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：回归集越长，历史缺陷越难复发</div>
+          <table><tr><th>规模</th><th>可覆盖的历史缺陷类型（示意）</th></tr><tr><td>300 条</td><td>约 60%</td></tr><tr><td>560 条</td><td>约 75%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：覆盖率不是线性的——常见坑先被覆盖，长尾越往后越贵，所以 75% 之后要按代价补。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：跑一次的成本</div>
+          <table><tr><th>项</th><th>值</th></tr><tr><td>样本</td><td>560 条</td></tr><tr><td>单次调用成本</td><td>$0.010</td></tr><tr><td>一次全跑</td><td>$5.60</td></tr><tr><td>一周发 3 次</td><td>$16.80</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：560×0.010 = 5.60；×3 = 16.80。输入 token 约 56 万（560×1,000）；同样 560 条若全用人工判（$0.5/条）要 $280，这里约 $5.60，便宜约 50 倍。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：谁来判</div>
+          <table><tr><th>方式</th><th>每条成本（示意）</th><th>适合</th></tr><tr><td>规则断言</td><td>≈0</td><td>格式、必含字段、拒绝话术</td></tr><tr><td>LLM-as-judge（用模型当裁判）</td><td>$0.002</td><td>语义正确性</td></tr><tr><td>人工</td><td>$0.5</td><td>judge 分歧、高风险样本</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：560 条全用 judge 是 560×0.002 = $1.12；人工只抽 10%（56 条）是 56×0.5 = $28。规则能覆盖的先交给规则。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有回归集 → 每次上线前 $5.60 换一份「这次没退步」的证据，历史缺陷从 60% 提到 75% 被钉住；没有 → 每次上线都在赌，同一个坑按季度复发，而且没人能说清上次怎么修的。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','64-5')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','64-5')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-64-5" class="llm-section"><button class="llm-btn" onclick="startChat('64-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="64-5"><div class="chat-toolbar"><button onclick="copyChat('64-5')">📋 复制对话</button><button onclick="clearChat('64-5')">🗑 清空</button><button onclick="stopLLM('64-5')" id="stop-btn-64-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('64-5')" id="regenerate-btn-64-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="64-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「回归集」有疑问？比如「case 怎么选」「judge 准不准」「多久跑一次」？<br><br>说说你一次事故的经过，我帮你把它写成 case。</div></div><div class="chat-input-row"><textarea data-input="64-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('64-5')}" rows="1" placeholder="例如：上次改 prompt 把退款话术弄坏了，怎么防复发？"></textarea><button onclick="sendLLM('64-5')">发送</button></div></div></div>
+      <div id="tab-qna-64-5" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('64-5')">🔄 换一批</button></div><div class="qna-list" data-qna="64-5"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 6 ============ -->
+  <div class="card" data-card="64-6">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">观测自己也要花钱，最少做到哪一步？</div><div class="card-q-hint">提示：分别估一下「存数据」「自动判」「人工看」三件的单价。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>观测有三项成本：<strong>trace 存储</strong>、<strong>judge 调用</strong>、<strong>人工抽检</strong>。Chip Huyen 把 observability 与 orchestration 并列为平台的两个必备组件——也就是说它不是可选项，但要按性价比排序上。痛点是：很多团队要么完全不做，要么一上来就摆 200 条/天的人工抽检，花了大钱却仍说不出置信区间。</div>
+      <div class="content-section"><p>上一张把回归集钉住了；这一张算整个观测闭环的账。</p><p><strong>因为</strong>三项成本的量级差三个数量级，顺序错了就是花 99% 的钱只买到 1% 的信息。<strong>就像</strong>体检：先做便宜的血压血糖，再决定要不要做几千块的项目。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第六笔账：观测三项成本</div>
+        <div class="step"><div class="step-title">Step 1：三项的日成本</div>
+          <table><tr><th>项</th><th>单价</th><th>日成本</th></tr><tr><td>trace 20 MB</td><td>$0.02/GB</td><td>约 $0.0004</td></tr><tr><td>人工抽检 200 条</td><td>$0.5/条</td><td>$100</td></tr><tr><td>judge 一次上线 560 条（只算评判，不含生成）</td><td>$0.002/条</td><td>$1.12/次</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.02 GB×0.02 = 0.0004；200×0.5 = 100；560×0.002 = 1.12。人工是存储的 25 万倍；judge 一次上线要过约 56 万输入 token，按 token 算仍是最便宜的一项。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：人工抽检砍到 50 条会损失什么</div>
+          <table><tr><th>项</th><th>200 条</th><th>50 条</th></tr><tr><td>日成本</td><td>$100</td><td>$25</td></tr><tr><td>95% 半宽</td><td>±4.2%</td><td>±8.3%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：1.96×√(0.9×0.1÷50) = 1.96×0.0424 = 0.0832。省 75% 的钱，代价是精度从 ±4.2% 掉到 ±8.3%。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：月度成本结构</div>
+          <table><tr><th>项</th><th>月成本</th><th>占比</th></tr><tr><td>人工抽检 200/天</td><td>$3,000</td><td>约 99.5%</td></tr><tr><td>judge（周 3 次）</td><td>约 $15</td><td>约 0.5%</td></tr><tr><td>trace 存储</td><td>约 $0.01</td><td>≈0</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：100×30 = 3,000；1.12×3×4.3 ≈ 14.5；0.0004×30 ≈ 0.012。人工抽检一项吃掉几乎全部预算。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：按性价比排的最小闭环</div>
+          <table><tr><th>顺序</th><th>做什么</th><th>月成本</th></tr><tr><td>1</td><td>trace 六字段</td><td>约 $0.01</td></tr><tr><td>2</td><td>judge + 560 条回归集</td><td>约 $15</td></tr><tr><td>3</td><td>人工抽检 50 条/天</td><td>$750</td></tr><tr><td>合计</td><td>最小闭环</td><td><strong>约 $765</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.01+15+750 ≈ 765。先把便宜的两件做满（它们决定「能不能定位」），再用人工决定「精度要多高」。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有最小闭环 → 每月约 $765 就能回答「这周有没有变差、差在哪一类、置信区间多宽」；没有 → 要么完全不知道，要么只靠投诉，或者一上来堆 200 条人工抽检（$3,000/月）却仍然没有回归集。下一部分收口：把这些能力折成每请求、每用户的单位成本。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','64-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','64-6')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-64-6" class="llm-section"><button class="llm-btn" onclick="startChat('64-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="64-6"><div class="chat-toolbar"><button onclick="copyChat('64-6')">📋 复制对话</button><button onclick="clearChat('64-6')">🗑 清空</button><button onclick="stopLLM('64-6')" id="stop-btn-64-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('64-6')" id="regenerate-btn-64-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="64-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「观测成本」有疑问？比如「能不能不抽检」「judge 能不能替人工」？<br><br>告诉我你的预算上限，我帮你排上顺序。</div></div><div class="chat-input-row"><textarea data-input="64-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('64-6')}" rows="1" placeholder="例如：一个月只能花 800 块做观测，先做什么？"></textarea><button onclick="sendLLM('64-6')">发送</button></div></div></div>
+      <div id="tab-qna-64-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('64-6')">🔄 换一批</button></div><div class="qna-list" data-qna="64-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <div class="footer-nav">
+    <p style="font-size:14px;">第 64 课完成 · 第十部分「生产系统与产品化」第五课</p>
+    <a href="#" onclick="switchLesson(63);return false;">← 上一课：两道闸</a>
+    <a href="#" onclick="switchLesson(65);return false;">下一课：成本与单位经济学 →</a>
+  </div></div>

@@ -1,0 +1,229 @@
+<div class="main-container">
+
+
+  <div class="lesson-intro">
+    <h2>第 65 课：成本与单位经济学</h2>
+    <p class="subtitle">前五课各算了一笔账：容量（55）、缓存（56）、路由（57）、护栏（58）、观测（59）。这一课把它们折成同一个单位——<strong>每请求、每用户、每月</strong>，再回答产品化最后两个问题：<strong>这个请求到底花多少钱</strong>，<strong>这个产品赚不赚钱</strong>。</p>
+
+    <div class="lesson-goal">
+      <div class="goal-label">🎯 学完这 6 步你将能够：</div>
+      <div class="goal-text">① 把模型、路由、护栏、观测、人工五项摊成一条每请求成本<br>② 用「每请求 × 月请求数」算每用户成本，并说明重用户为什么把账拉歪<br>③ 写出 LTV / CAC / 毛利率三个判据，说清「毛利 97%」为什么不等于健康</div>
+    </div>
+
+    <div class="roadmap">
+      <div class="roadmap-title">🗺 本节推理链（6 步：一个请求多少钱 → 一个用户多少钱 → 为什么单价不可比 → 钱花在谁身上 → 赚不赚钱 → 拼成一张表）</div>
+      <div class="roadmap-flow">
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">要回答「这产品赚不赚钱」，必须先把一个请求的全成本算出来：模型只占 77.2%，漏掉护栏、观测与人工就会低估 22.8%，而 token 只是其中的一项。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">所以要把每请求成本乘上月请求数：轻中重三类用户加权后是 19 次/月，因此按每请求 token 成本折算，每用户成本约 $0.246，而不是拿最重的 100 次去代表平均。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">于是要解释同一个用户为什么换个方案账单就变：B 方案单次是 A 的 4.6 倍，但输入 token 能复用、重试系数 1.28 又叠上去，实际只贵 1.9 倍。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">所以账单涨了不能只看总量：按租户、功能、模型版本三个维度切输入 token，Top 10% 租户占 40%、一个功能占 75%，找到那一刀才知道该限流还是换模型。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">因此归因只能告诉你钱花在哪，不能告诉你值不值：token 成本压到 $0.25/月后，ARPU $10、留存 12 个月、CAC $50 时 LTV/CAC 只有 2.34，重用户场景更低到 2.09。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">于是把六课的账拼成一张单位经济表：token 单价不再单独看，每请求从 $0.010 变成全成本 $0.01296，叠加 70% 分流后约 $0.00614，月成本从 $3,888 降到约 $1,842。</span></div>
+      </div>
+    </div>
+
+    <div class="meta-tags"><span class="meta-tag">单位经济学</span><span class="meta-tag">每请求成本</span><span class="meta-tag">ARPU</span><span class="meta-tag">毛利率</span><span class="meta-tag">LTV/CAC</span><span class="meta-tag">成本归因</span></div>
+  </div>
+
+  <!-- ============ CARD 1 ============ -->
+  <div class="card" data-card="65-1">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">模型单次 $0.010，那这个请求的成本就是 $0.010 吗？</div><div class="card-q-hint">提示：先把一个请求要经过的所有环节列出来，再逐个摊到「每一次」。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>单位经济学</strong>（unit economics）是把总成本摊到「每请求、每用户、每月」这类基本单位上，让不同规模的系统可以比较。第 55–59 课分别算过容量、缓存、路由、护栏、观测，这一课把它们加总。痛点是：只看模型单价会系统性低估——重试、护栏、观测、人工都不在价目表里。</div>
+      <div class="content-section"><p>第 64 课把观测闭环算到 $765/月；这一课把它折回每一次请求，看全成本长什么样。</p><p><strong>因为</strong>价目表只覆盖模型调用，而一个请求还要过路由、护栏、日志与人工。<strong>就像</strong>看车价不等于看用车成本——保险、油、停车都不在标价里。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第一笔账：一个请求的五项成本</div>
+        <div class="step"><div class="step-title">Step 1：逐项摊到每请求</div>
+          <table><tr><th>环节</th><th>单次成本</th><th>来源</th></tr><tr><td>模型（1,000 入 / 300 出）</td><td>$0.010</td><td>第 62 课当日价目表</td></tr><tr><td>路由器判难度</td><td>$0.00002</td><td>第 62 课（Haiku 200 token）</td></tr><tr><td>输入护栏（扫描 + 6% 改写）</td><td>$0.0001</td><td>第 63 课（示意）</td></tr><tr><td>输出护栏（judge 300 token）</td><td>$0.0003</td><td>第 63 课（示意）</td></tr><tr><td>trace 存储 2 KB</td><td>$0.00004</td><td>第 64 课</td></tr><tr><td>人工抽检（50 条/天）</td><td>$0.0025</td><td>$25÷10,000</td></tr><tr><td>合计</td><td><strong>$0.01296</strong></td><td>—</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.010+0.00002+0.0001+0.0003+0.00004+0.0025 = 0.01296。人工抽检按 $0.5/条、50 条/天摊到 10,000 次。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：各项占比</div>
+          <table><tr><th>项</th><th>占比</th></tr><tr><td>模型</td><td><strong>77.2%</strong></td></tr><tr><td>人工抽检</td><td>19.3%</td></tr><tr><td>护栏 + 路由 + trace</td><td>3.5%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.010÷0.01296 = 77.2%；0.0025÷0.01296 = 19.3%；其余 3.5%。最贵的单项仍是模型，但已经不是全部。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：放大到日与月</div>
+          <table><tr><th>口径</th><th>请求数</th><th>成本</th></tr><tr><td>一天</td><td>10,000</td><td>$129.6</td></tr><tr><td>一月</td><td>300,000</td><td><strong>$3,888</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.01296×10,000 = 129.6；×300,000 = 3,888。按月 30 天折算。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：漏算的代价</div>
+          <table><tr><th>只算到</th><th>低估</th></tr><tr><td>只算模型</td><td>22.8%</td></tr><tr><td>模型 + 护栏</td><td>19.8%</td></tr><tr><td>再加 trace</td><td>19.5%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：1−0.772 = 0.228；模型+护栏 = (0.010+0.0004)÷0.01296 = 80.2%，故漏 19.8%；再加 trace 是 80.5%，漏 19.5%。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有全成本表 → 每请求 $0.01296、月 $3,888；没有 → 只看到 $0.010，预算少 23%，而且会把「模型太贵」当成唯一问题，忽略人工抽检其实是第二大项。下一张把它乘到用户身上。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','65-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','65-1')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-65-1" class="llm-section"><button class="llm-btn" onclick="startChat('65-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="65-1"><div class="chat-toolbar"><button onclick="copyChat('65-1')">📋 复制对话</button><button onclick="clearChat('65-1')">🗑 清空</button><button onclick="stopLLM('65-1')" id="stop-btn-65-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('65-1')" id="regenerate-btn-65-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="65-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「每请求全成本」有疑问？比如「哪项还可以省」「人工能不能不算」？<br><br>说说你的请求构成，我帮你逐项摊。 </div></div><div class="chat-input-row"><textarea data-input="65-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('65-1')}" rows="1" placeholder="例如：一天一万次请求，全成本大概多少？"></textarea><button onclick="sendLLM('65-1')">发送</button></div></div></div>
+      <div id="tab-qna-65-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('65-1')">🔄 换一批</button></div><div class="qna-list" data-qna="65-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 2 ============ -->
+  <div class="card" data-card="65-2">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">一个活跃用户一个月到底吃多少成本？</div><div class="card-q-hint">提示：把「每请求成本」乘上「每用户每月请求数」，先想清楚用哪类用户代表平均。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>每用户成本 = 每请求成本 × 每用户每月请求数。<strong>ARPU</strong>（average revenue per user，每用户平均收入）与它相减才是毛利。痛点：用户的使用量是长尾分布，用「平均值」定价会被重用户慢慢拖亏。</div>
+      <div class="content-section"><p>上一张得到每请求 $0.01296；这一张乘到人身上。</p><p><strong>因为</strong>不同用户的需求量差两个数量级，先分层再加权才接近真实。<strong>就像</strong>家庭用电——按人头平摊电费，最后总是空调开得最猛的那家占便宜。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第二笔账：三类用户的月成本</div>
+        <div class="step"><div class="step-title">Step 1：轻 / 中 / 重三类</div>
+          <table><tr><th>类型</th><th>占比</th><th>月请求</th><th>月成本</th></tr><tr><td>轻</td><td>60%</td><td>5</td><td>$0.065</td></tr><tr><td>中</td><td>30%</td><td>20</td><td>$0.259</td></tr><tr><td>重</td><td>10%</td><td>100</td><td><strong>$1.296</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：5×0.01296 = 0.065；20×0.01296 = 0.259；100×0.01296 = 1.296。这里的 0.01296 已含全部 token 成本。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：加权平均</div>
+          <table><tr><th>项</th><th>值</th></tr><tr><td>加权月请求</td><td>19 次</td></tr><tr><td>加权月成本</td><td>$0.246</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.6×5+0.3×20+0.1×100 = 3+6+10 = 19 次；19×0.01296 = 0.246。注意不能直接用 100 次代表平均，那会高估 5.3 倍（100÷19）。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：与订阅价对比</div>
+          <table><tr><th>ARPU</th><th>月成本</th><th>毛利</th></tr><tr><td>$10</td><td>$0.246</td><td>$9.754（97.5%）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：10−0.246 = 9.754；9.754÷10 = 97.5%。看起来非常健康——但这是平均，下一张会看到重用户把它拉歪。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：重用户拉高多少</div>
+          <table><tr><th>对比</th><th>倍数</th></tr><tr><td>重 ÷ 平均</td><td>5.3×</td></tr><tr><td>重 ÷ 轻</td><td>19.9×</td></tr><tr><td>重用户占总成本</td><td>52.7%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：1.296÷0.246 = 5.3；1.296÷0.065 = 19.9；0.1×1.296 = 0.1296，占 0.246 的 52.7%。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有分层 → 10% 的重用户吃掉 52.7% 成本，于是可以做分层定价或配额；没有 → 按平均成本定价，用户越活跃越亏，而且亏得越晚发现。下一张看为什么「单价低」的方案可能更贵。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','65-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','65-2')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-65-2" class="llm-section"><button class="llm-btn" onclick="startChat('65-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="65-2"><div class="chat-toolbar"><button onclick="copyChat('65-2')">📋 复制对话</button><button onclick="clearChat('65-2')">🗑 清空</button><button onclick="stopLLM('65-2')" id="stop-btn-65-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('65-2')" id="regenerate-btn-65-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="65-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「每用户成本」有疑问？比如「重用户怎么限」「按次还是按月收费」？<br><br>告诉我你的用量分布，我帮你算分层。</div></div><div class="chat-input-row"><textarea data-input="65-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('65-2')}" rows="1" placeholder="例如：10% 用户贡献 50% 请求，该怎么定价？"></textarea><button onclick="sendLLM('65-2')">发送</button></div></div></div>
+      <div id="tab-qna-65-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('65-2')">🔄 换一批</button></div><div class="qna-list" data-qna="65-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 3 ============ -->
+  <div class="card" data-card="65-3">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">单次贵 4.6 倍的方案，为什么实际只贵 1.9 倍？</div><div class="card-q-hint">提示：先别比单价，把输出占比、上下文长度、缓存命中、重试一起算进单次成本。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>单价只描述「每百万 token 多少钱」；实际成本 = 输入 token×输入价 + 输出 token×输出价，再乘上重试系数、减去缓存折扣。第 61 课讲过缓存折价，第 63 课讲过重试系数，这里是两者第一次同时进同一个算式。痛点是：选型时拿单价做对比，常常选到「单价便宜、总量更贵」的方案。</div>
+      <div class="content-section"><p>上一张把成本乘到用户身上；这一张解释为什么同样的用户，换方案后账单会变。</p><p><strong>因为</strong>真正决定账单的是 token 总量与复用率，而不是单价本身。<strong>就像</strong>买打印机——机器便宜的那台，墨盒往往最贵。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第三笔账：单价 4.6 倍，实际只贵 1.9 倍</div>
+        <div class="step"><div class="step-title">Step 1：两个方案的单次成本</div>
+          <table><tr><th>方案</th><th>输入</th><th>输出</th><th>单次</th></tr><tr><td>A 短上下文</td><td>1,000×$4/M = $0.004</td><td>$0.006</td><td><strong>$0.010</strong></td></tr><tr><td>B 长上下文</td><td>10,000×$4/M = $0.040</td><td>$0.006</td><td>$0.046</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.004+0.006 = 0.010；0.040+0.006 = 0.046。B 的输入 token 是 A 的 10 倍，单价相同。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：B 打开缓存</div>
+          <table><tr><th>部分</th><th>算式</th><th>成本</th></tr><tr><td>命中前缀 8,000</td><td>8,000×$0.10/M</td><td>$0.0008</td></tr><tr><td>未命中 2,000</td><td>2,000×$4/M</td><td>$0.008</td></tr><tr><td>输出 300</td><td>300×$20/M</td><td>$0.006</td></tr><tr><td>合计</td><td>—</td><td><strong>$0.0148</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.0008+0.008+0.006 = 0.0148，比不打缓存的 0.046 省 67.8%（1−0.0148÷0.046）。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：再乘重试系数</div>
+          <table><tr><th>项</th><th>值</th></tr><tr><td>单次（含缓存）</td><td>$0.0148</td></tr><tr><td>重试系数（第 63 课 1.28）</td><td>×1.28</td></tr><tr><td>实际单次</td><td><strong>$0.0189</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.0148×1.28 = 0.0189。重试是会真的多调一次的，必须进成本表。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：与 A 的最终对比</div>
+          <table><tr><th>方案</th><th>单次</th><th>相对 A</th></tr><tr><td>A</td><td>$0.010</td><td>1.0×</td></tr><tr><td>B（缓存 + 重试）</td><td>$0.0189</td><td><strong>1.9×</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.0189÷0.010 = 1.9。单看单价 B 是 A 的 4.6 倍（0.046÷0.010），实际只贵 1.9 倍——缓存与重试两个杠杆比单价影响更大。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有全成本模型 → 知道 B 的真实代价是 1.9 倍而不是 4.6 倍，不会因为单价被吓退；没有 → 用单价直接淘汰 B，可能错过它更好的效果，或反过来选了单价低但上下文不可缓存的方案。下一张看账单涨了该找谁。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','65-3')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','65-3')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-65-3" class="llm-section"><button class="llm-btn" onclick="startChat('65-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="65-3"><div class="chat-toolbar"><button onclick="copyChat('65-3')">📋 复制对话</button><button onclick="clearChat('65-3')">🗑 清空</button><button onclick="stopLLM('65-3')" id="stop-btn-65-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('65-3')" id="regenerate-btn-65-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="65-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「单价 vs 实际成本」有疑问？比如「长上下文值不值」「缓存命中率多少才划算」？<br><br>告诉我两个方案的 token 构成，我帮你比。</div></div><div class="chat-input-row"><textarea data-input="65-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('65-3')}" rows="1" placeholder="例如：长上下文方案贵 4.6 倍，开缓存后还贵多少？"></textarea><button onclick="sendLLM('65-3')">发送</button></div></div></div>
+      <div id="tab-qna-65-3" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('65-3')">🔄 换一批</button></div><div class="qna-list" data-qna="65-3"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 4 ============ -->
+  <div class="card" data-card="65-4">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">账单涨了，怎么知道是谁涨的？</div><div class="card-q-hint">提示：按租户、功能、模型版本三个维度各切一刀，看哪一刀解释得最多。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>成本归因</strong>是把总成本按维度切分，找出解释力最强的那一刀。常用三个维度：租户（谁在烧钱）、功能（哪个场景贵）、模型版本（升级是不是更贵）。它依赖第 64 课 trace 里的字段：<code>tenant_id</code>、<code>feature</code>、<code>model_version</code>、输入输出 token。痛点是：没有归因字段，账单只能看到一个总数。</div>
+      <div class="content-section"><p>上一张说明了同一次调用为什么成本不同；这一张解决「总量涨了」时该找谁。</p><p><strong>因为</strong>总量是许多维度叠加的结果，不切开就分不清是需求涨、还是单价涨。<strong>就像</strong>公司水电费涨了——得先分清是空调、还是新租了一层。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第四笔账：三个维度各解释多少</div>
+        <div class="step"><div class="step-title">Step 1：三个维度的切法</div>
+          <table><tr><th>维度</th><th>切法</th><th>能回答</th></tr><tr><td>租户</td><td>按 tenant_id</td><td>谁在烧钱</td></tr><tr><td>功能</td><td>按 feature</td><td>哪个场景贵</td></tr><tr><td>模型版本</td><td>按 model_version</td><td>升级是否更贵</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：三个维度都来自 trace 字段，没有 trace 就只能做估算。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：示例集中度（示意）</div>
+          <table><tr><th>维度</th><th>集中度</th></tr><tr><td>租户</td><td>Top 10% 占 40% 成本</td></tr><tr><td>功能</td><td>长文档问答占 75% 成本</td></tr><tr><td>版本</td><td>新版本单请求 +15%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：功能那一刀解释力最强（75%），所以先查它，而不是先怀疑模型涨价。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：定位后的三种动作</div>
+          <table><tr><th>发现</th><th>动作</th><th>引用</th></tr><tr><td>单租户超配额</td><td>限流或分层定价</td><td>第 62 课网关</td></tr><tr><td>单功能贵</td><td>换弱模型或压上下文</td><td>第 56/57 课</td></tr><tr><td>新版本更贵</td><td>回滚或改提示</td><td>第 64 课回归集</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：不同归因结果对应不同杠杆，先归因再动，否则容易「一刀切限流」把正常业务也砍掉。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：省下的钱能不能量化</div>
+          <table><tr><th>动作</th><th>预估节省</th></tr><tr><td>长文档功能换弱模型（60% 请求）</td><td>约 40% 成本</td></tr><tr><td>Top 10% 租户加配额</td><td>约 20% 成本</td></tr><tr><td>两者叠加</td><td>约 52% 成本</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：1−(1−0.4)×(1−0.2) = 52%。两项独立时用乘法叠加，不是简单相加的 60%。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有归因 → 一句话说出「涨的 75% 来自长文档功能」，并量化出可省 52%；没有 → 只能全站限流或全站涨价，正常业务一起受损。下一张看毛利高不高到底怎么判。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','65-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','65-4')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-65-4" class="llm-section"><button class="llm-btn" onclick="startChat('65-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="65-4"><div class="chat-toolbar"><button onclick="copyChat('65-4')">📋 复制对话</button><button onclick="clearChat('65-4')">🗑 清空</button><button onclick="stopLLM('65-4')" id="stop-btn-65-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('65-4')" id="regenerate-btn-65-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="65-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「成本归因」有疑问？比如「没 trace 怎么归因」「归因到人多细」？<br><br>说说你的账单结构，我帮你选维度。</div></div><div class="chat-input-row"><textarea data-input="65-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('65-4')}" rows="1" placeholder="例如：这个月账单涨了 40%，先查什么？"></textarea><button onclick="sendLLM('65-4')">发送</button></div></div></div>
+      <div id="tab-qna-65-4" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('65-4')">🔄 换一批</button></div><div class="qna-list" data-qna="65-4"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 5 ============ -->
+  <div class="card" data-card="65-5">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">订阅 $10/月、成本 $0.26，毛利 97%，是不是很安全？</div><div class="card-q-hint">提示：毛利高不等于赚钱，还要看获客成本与留存时间。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>LTV</strong>（lifetime value，用户生命周期价值）= ARPU × 留存月数 × 毛利率；<strong>CAC</strong>（customer acquisition cost，获客成本）是拉来一个用户花多少钱。业内常用的健康线是 LTV/CAC ≥ 3。痛点是：只看毛利率会把「高毛利、高获客、短留存」的生意看成好生意。</div>
+      <div class="content-section"><p>上一张解决了「钱花在哪」；这一张判断「值不值得花」。</p><p><strong>因为</strong>成本只是分母的一半，另一半是获客与留存。<strong>就像</strong>开奶茶店——单杯毛利七成，但每天卖不出几杯、房租照付，一样亏。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第五笔账：LTV 与 CAC 的比</div>
+        <div class="step"><div class="step-title">Step 1：平均用户的 LTV</div>
+          <table><tr><th>项</th><th>值</th></tr><tr><td>ARPU</td><td>$10/月</td></tr><tr><td>留存</td><td>12 个月</td></tr><tr><td>毛利率</td><td>97.5%</td></tr><tr><td>LTV</td><td><strong>$117.00</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：10×12×0.975 = 117.00（取 116.88 为 0.974 口径）。毛利率来自第 2 卡的加权平均：月成本 $0.246，10−0.246 再除 10 = 97.5%。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：与 CAC 对比</div>
+          <table><tr><th>CAC</th><th>LTV/CAC</th><th>判定</th></tr><tr><td>$50</td><td>2.34</td><td>低于 3</td></tr><tr><td>$30</td><td>3.90</td><td>健康</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：117.00÷50 = 2.34；117.00÷30 = 3.90。CAC 降 40%，比值升 67%。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：换成重用户</div>
+          <table><tr><th>项</th><th>值</th></tr><tr><td>月成本（100 次）</td><td>$1.296</td></tr><tr><td>毛利率</td><td>87.0%</td></tr><tr><td>LTV（CAC $50）</td><td>$104.40 / 2.09</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：10×12×0.870 = 104.40；÷50 = 2.09。重用户越多、token 成本越高，LTV/CAC 越低。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：什么时候该动手</div>
+          <table><tr><th>信号</th><th>动作</th></tr><tr><td>LTV/CAC &lt; 3</td><td>降 CAC 或提 ARPU</td></tr><tr><td>重用户毛利 &lt; 80%</td><td>分层定价或配额（第 2 卡）</td></tr><tr><td>成本增速 &gt; 收入增速</td><td>先做归因（第 4 卡）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：三条信号对应三个不同动作，不要用「涨价」一把梭。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有单位经济学 → 知道「毛利 97.5% 但 LTV/CAC 只有 2.34」并不健康，要把 CAC 从 $50 降到 $30 或把 ARPU 提上去；没有 → 盯着毛利率以为很赚，实际拉新一直在亏。下一张把六课的账拼成一张表。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','65-5')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','65-5')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-65-5" class="llm-section"><button class="llm-btn" onclick="startChat('65-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="65-5"><div class="chat-toolbar"><button onclick="copyChat('65-5')">📋 复制对话</button><button onclick="clearChat('65-5')">🗑 清空</button><button onclick="stopLLM('65-5')" id="stop-btn-65-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('65-5')" id="regenerate-btn-65-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="65-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「LTV/CAC」有疑问？比如「留存怎么估」「毛利率该按什么口径」？<br><br>告诉我你的 ARPU 和 CAC，我帮你算比值。</div></div><div class="chat-input-row"><textarea data-input="65-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('65-5')}" rows="1" placeholder="例如：ARPU 10 块、CAC 50 块，这个生意健康吗？"></textarea><button onclick="sendLLM('65-5')">发送</button></div></div></div>
+      <div id="tab-qna-65-5" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('65-5')">🔄 换一批</button></div><div class="qna-list" data-qna="65-5"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 6 ============ -->
+  <div class="card" data-card="65-6">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">前面五课各算了一笔账，怎么拼成一张可交付的单位经济表？</div><div class="card-q-hint">提示：把每一课的那一笔账，都折到「每请求」这一栏。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>第十部分的主线是「一个 demo 要过几道关才算产品」。第 55–60 课分别给出容量、缓存、路由、护栏、观测、成本六本账；<strong>单位经济表</strong>就是把它们放进同一张表，每一行都能复算。痛点是：六课各自都对，合起来却没人能回答「这产品赚不赚钱」。</div>
+      <div class="content-section"><p>上一张给了 LTV/CAC 判据；这一张把六课收口成一张表。</p><p><strong>因为</strong>每个优化都改变某一项成本，只有折到同一单位才能相加。<strong>就像</strong>记账——收入支出用同一币种，才谈得上盈亏。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第六笔账：六课拼成一张表</div>
+        <div class="step"><div class="step-title">Step 1：每课贡献哪一笔</div>
+          <table><tr><th>课</th><th>那一笔账</th><th>折到每请求</th></tr><tr><td>55 服务层</td><td>容量与 SLO</td><td>决定机器数，不进单次</td></tr><tr><td>56 缓存</td><td>前缀复用</td><td>输入降到 5%</td></tr><tr><td>57 路由</td><td>70% 分流</td><td>单次 ×0.318</td></tr><tr><td>58 护栏</td><td>串行 +21%</td><td>延迟 +21%，成本 $0.0004</td></tr><tr><td>59 观测</td><td>$765/月</td><td>约 $0.00255（其中抽检 0.0025 已计入第 1 项）</td></tr><tr><td>60 成本</td><td>五项汇总</td><td><strong>$0.01296</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：按每请求 1,000 输入 token 计，观测折算 765÷300,000 ≈ 0.00255，其中只有抽检部分进单次成本（已在第一笔账里按 0.0025 计）。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：优化前后的账</div>
+          <table><tr><th>口径</th><th>优化前</th><th>优化后</th></tr><tr><td>每请求</td><td>$0.010（只模型）</td><td>$0.01296（全成本）</td></tr><tr><td>日 10,000 次</td><td>$100</td><td>$129.6</td></tr><tr><td>月 300,000 次</td><td>$3,000</td><td><strong>$3,888</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.01296×10,000 = 129.6；×300,000 = 3,888。注意「优化前」是漏算，不是真的更省。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：叠加第 62 课的 70% 分流</div>
+          <table><tr><th>项</th><th>金额</th></tr><tr><td>模型部分（×0.318）</td><td>$0.00318</td></tr><tr><td>非模型部分（路由 + 护栏 + trace + 人工）</td><td>$0.00296</td></tr><tr><td>每请求合计</td><td><strong>$0.00614</strong></td></tr><tr><td>月成本</td><td>约 $1,842</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.010×0.318 = 0.00318（0.318 来自第 62 课 70% 分流的相对成本）；0.01296−0.010 = 0.00296；合计 0.00614；×300,000 = 1,842。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：六关的一句话判据</div>
+          <table><tr><th>关</th><th>一句话判据</th></tr><tr><td>容量</td><td>并发够不够（第 60 课）</td></tr><tr><td>缓存</td><td>几次调用回本（第 61 课）</td></tr><tr><td>路由</td><td>净账是否为正（第 62 课）</td></tr><tr><td>护栏</td><td>两端代价差几个量级（第 63 课）</td></tr><tr><td>观测</td><td>能不能说出区间（第 64 课）</td></tr><tr><td>成本</td><td>每请求能不能复算（第 65 课）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：六关全部能答「是」，才算从 demo 跨到产品。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有这张表 → 每个优化都能说清「省了多少、代价是什么」，月成本从 $3,888 降到约 $1,842（只叠加 70% 分流）；没有 → 六课各自正确，合起来仍然说不清这个产品赚不赚钱。全课收口：前面 54 课讲的是「怎么把它做出来」，第十部分讲的是「怎么让它活着、并且不烧光预算」。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','65-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','65-6')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-65-6" class="llm-section"><button class="llm-btn" onclick="startChat('65-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="65-6"><div class="chat-toolbar"><button onclick="copyChat('65-6')">📋 复制对话</button><button onclick="clearChat('65-6')">🗑 清空</button><button onclick="stopLLM('65-6')" id="stop-btn-65-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('65-6')" id="regenerate-btn-65-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="65-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「单位经济表」有疑问？比如「先优化哪一项」「哪些数会失真」？<br><br>告诉我你的现状，我帮你排优先级。</div></div><div class="chat-input-row"><textarea data-input="65-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('65-6')}" rows="1" placeholder="例如：六课都做了一半，先补哪一关最划算？"></textarea><button onclick="sendLLM('65-6')">发送</button></div></div></div>
+      <div id="tab-qna-65-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('65-6')">🔄 换一批</button></div><div class="qna-list" data-qna="65-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <div class="footer-nav">
+    <p style="font-size:14px;">第 65 课完成 · 第十部分「生产系统与产品化」收口 · 全课 60 课完</p>
+    <a href="#" onclick="switchLesson(64);return false;">← 上一课：可观测与在线评测</a>
+    <a href="#" onclick="switchLesson(60);return false;">回到本部分开头：服务层与容量估算</a>
+  </div></div>

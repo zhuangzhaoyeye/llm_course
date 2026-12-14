@@ -2,228 +2,228 @@
 
 
   <div class="lesson-intro">
-    <h2>第 57 课：路由与网关</h2>
-    <p class="subtitle">第 56 课把「重复」的钱省掉了：同一段前缀不必重算、不必重付。这一课换问题：<strong>不是每个问题都值得用最强的模型答</strong>。把「省钱」从「少调几次」推进到「换个便宜模型答」——但要先能判难度（<strong>模型路由</strong>），再把这条判断装进一个统一入口（<strong>网关</strong>），最后算清降级要付多少代价。</p>
+    <h2>第 57 课：长上下文为什么难</h2>
+    <p class="subtitle">把上下文从 8K 撑到 128K，不是改个配置数字。这一课讲清两件事：<strong>位置编码会外推失败</strong>，以及<strong>「声称的长度」与「真能用的长度」是两回事</strong>。最后给出一套量「有效上下文」的方法。</p>
 
     <div class="lesson-goal">
       <div class="goal-label">🎯 学完这 6 步你将能够：</div>
-      <div class="goal-text">① 说清路由器在「看不到答案」的前提下靠什么判断难易<br>② 用 RouteLLM 的公开读数说明「保质量降成本」能到多少，并指出它默认了什么前提<br>③ 列出网关除转发之外必须承担的四件事，并算出一条降级链的净账</div>
+      <div class="goal-text">① 说清 RoPE（旋转位置编码）为什么在超出训练长度后会崩<br>② 对比 PI / NTK / YaRN 三类扩窗方法的代价<br>③ 用 NIAH 与 RULER 的读数判断「有效上下文」，而不是看配置数字</div>
     </div>
 
     <div class="roadmap">
-      <div class="roadmap-title">🗺 本节推理链（6 步：为什么不是每题都要最强 → 怎么判难度 → 能省多少 → 价差多大 → 谁来执行 → 值不值得）</div>
+      <div class="roadmap-title">🗺 本节推理链（6 步：位置没见过 → 外推怎么坏 → 三类扩窗 → 标称≠有效 → 中间被忽略 → 怎么量有效长度）</div>
       <div class="roadmap-flow">
-        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">要把单次成本压到最低，必须先回答「一天 10,000 次请求里有多少真的需要最强模型」——其中 3,000 次、只占 30%，这就是分摊 token 账单的分母。</span></div>
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">要让模型读 128K，若不做插值或缩放、直接外推，<b class="rn-key">RoPE</b>（旋转位置编码）就得表示 0 到 131,071 的位置；可 8K 训练只见过 0 到 8,191，所以直接外推通常会坏。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">所以必须有东西在答案出现前就判难度（router / 路由器）：它只能读输入 token，因此阈值成了省钱与保质量的分界。</span></div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">坏在未见过的位置让困惑度上升，因此 Position Interpolation 把 131,072 个 <b class="rn-key">token</b> 的位置线性压回 8,192 范围（÷16）。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">于是「能省多少」不再是一句口号：RouteLLM 公开读数是保留 95% 质量时 MT Bench 降 85%、MMLU 降 45%、GSM8K 降 35%，而这三个数的差别来自题目分布，所以同样的 token 单价能省出的比例并不相同。</span></div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">PI 之外还有 NTK 与 YaRN，于是要比较代价：YaRN 比此前方法省 10× <b class="rn-key">tokens</b>、2.5× 训练步，PI 约 1,000 步。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">所以那三个读数都建立在「价差」上，而价差本身是当期事实：必须去查价目表——同一个请求在 Fable 5.2 / Opus 5.5 / Sonnet 5.5 / Haiku 5.5 上的 token 单价差 20～80 倍，比值一变，省的幅度就得重算。</span></div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">可标称 128K 不等于能用 128K，所以要看 RULER 在多长 <b class="rn-key">token</b> 上仍达标：声称 ≥32K 的模型里只有一半在 32K 通过。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">因此分流必须有个统一落点：网关（gateway）用模型别名执行路由、用重试与降级兜住失败、用限流与日志把配额和 cache 管起来，否则这些逻辑会散在 N 个业务代码里。</span></div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">RULER 之外，Lost in the Middle 说明中间信息会被 <b class="rn-key">attention</b> 忽略，因此信息放哪也决定效果。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">于是要能算清代价：降级率 8% 会让 800 次请求走弱模型、多出 88 次不合格，只有「省下的钱 &gt; 误判代价 + 维护成本」时路由才值得上；而拦住「不该说的话」要另加 guardrail（护栏），那是第 58 课。</span></div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">所以有效上下文要同时满足长度与位置：把「达标的最长 <b class="rn-key">token</b> 输入」写成结论（如标称 128K、假设实测 32K），而不是配置里的数字。</span></div>
       </div>
     </div>
 
-    <div class="meta-tags"><span class="meta-tag">模型路由</span><span class="meta-tag">路由器</span><span class="meta-tag">网关</span><span class="meta-tag">降级</span><span class="meta-tag">质量保留率</span><span class="meta-tag">配额与限流</span></div>
+    <div class="meta-tags"><span class="meta-tag">位置外推</span><span class="meta-tag">RoPE（旋转位置编码）</span><span class="meta-tag">YaRN</span><span class="meta-tag">有效上下文</span><span class="meta-tag">RULER</span><span class="meta-tag">Lost in the Middle</span></div>
   </div>
 
   <!-- ============ CARD 1 ============ -->
   <div class="card" data-card="57-1">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">每个问题都值得用最强模型答吗？</div><div class="card-q-hint">提示：想一个反例——「今天几号」和「证明这个不等式」，需要的能力一样吗？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">把上下文从 8K 改到 128K，为什么不是改个配置数字就行？模型内部到底是哪一层先撑不住？</div><div class="card-q-hint">提示：回想第 3 课的 RoPE——位置是靠旋转角度编码的；训练时只见过 0 到 8,191 这些位置吗？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div><strong>模型路由</strong>（LLM routing）是在推理时把每个请求分给强模型或弱模型。RouteLLM（Ong 等，2024，arXiv:2406.18665）摘要原文把它写成 "dynamically select between a stronger and a weaker LLM during inference"，动机是"More powerful models, though effective, come with higher expenses, while less capable models are more cost-effective"。要解决的痛点是：全量用强模型太贵，全量用弱模型质量塌。</div>
-      <div class="content-section"><p>第 56 课省的是「重复」的钱：同一段前缀不必重算。这一课省的是「差异」的钱——请求与请求不一样，不必都按最贵的规格答。</p><p><strong>因为</strong>题目难度是长尾分布：少数难题吃掉大部分质量预算，多数简单题用弱模型也能答好。<strong>就像</strong>急诊分诊，护士不治病，只用主诉和体温决定你排哪个队——但分错级的代价由病人承担。模型路由做的正是这件事：先判难度，再把请求交给对应的模型。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>RoPE</strong>（旋转位置编码，第 3 课已讲）把位置变成一个旋转角度：位置越远，角度越大。模型在预训练时只见过训练长度以内的角度；Llama 3（8B/70B）的训练上下文是 <strong>8K</strong>，所以位置 0 到 8,191 之外的角度，模型从没见过。</div>
+      <div class="content-section"><p>上一课收口了 VLM 的组装；从这一课开始换到另一半：长上下文。</p><p><strong>因为</strong>位置编码是在训练长度内学的，超出这个范围就是「没见过的角度」。<strong>就像</strong>一把尺子只刻到 8 米，你硬要量 128 米——尺子不是坏了，是刻度根本不存在。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第一笔账：全强与分流差多少</div>
-        <div class="step"><div class="step-title">Step 1：一天 10,000 次请求的难度分布</div>
-          <table><tr><th>类别</th><th>占比</th><th>日请求数</th></tr><tr><td>简单（弱模型够用）</td><td>70%</td><td>7,000</td></tr><tr><td>困难（需要强模型）</td><td>30%</td><td>3,000</td></tr><tr><td>合计</td><td>100%</td><td>10,000</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术（分布为示意，不是实测）：10,000×70% = 7,000；10,000−7,000 = 3,000。全课统一口径：每个请求输入 1,000 token、输出 300 token。</div>
+        <div class="label">🧮 第一笔账：8K 与 128K 差多少位置</div>
+        <div class="step"><div class="step-title">Step 1：两种上下文的位置范围</div>
+          <table><tr><th>上下文</th><th>token 数</th><th>位置范围</th></tr><tr><td>8K</td><td>8,192</td><td>0 – 8,191</td></tr><tr><td>128K</td><td>131,072</td><td>0 – 131,071</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：131,072 ÷ 8,192 = 16。128K 是 8K 的 16 倍。</div>
         </div>
-        <div class="step"><div class="step-title">Step 2：两种策略的日成本（以全强 = 1.00 为单位）</div>
-          <table><tr><th>策略</th><th>算式</th><th>相对成本</th></tr><tr><td>全量强模型</td><td>10,000×1.00</td><td>1.000</td></tr><tr><td>按难度分流</td><td>7,000×0.025 + 3,000×1.00</td><td><strong>0.318</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：0.025 是弱模型与强模型的单次成本比（1÷40，第 4 卡给出价目表）。7,000×0.025 = 175；175+3,000 = 3,175；3,175÷10,000 = 0.3175，省 68.25%。</div>
+        <div class="step"><div class="step-title">Step 2：有多少位置没见过</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>总位置</td><td>131,072</td><td>131,072</td></tr><tr><td>训练见过</td><td>8,192</td><td>8,192</td></tr><tr><td>没见过的位置</td><td>131,072 − 8,192</td><td><strong>122,880</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：131,072−8,192 = 122,880。93.75% 的位置是训练分布之外的。</div>
         </div>
-        <div class="step"><div class="step-title">Step 3：判错一次，两个方向代价不同</div>
-          <table><tr><th>错误方向</th><th>后果</th><th>代价的量级</th></tr><tr><td>难题判成简单</td><td>弱模型答不好，质量下降</td><td>没有上限</td></tr><tr><td>简单题判成难</td><td>质量不变，只是多付钱</td><td>每次最多多付 0.975</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：1.00−0.025 = 0.975，即「该用弱模型却用了强模型」多付的那部分。多付的钱有上限（最坏退化成全强 = 1.000），掉的质量没有上限——这是阈值要往保质量那侧偏的第一个理由。</div>
+        <div class="step"><div class="step-title">Step 3：旋转角度也放大 16 倍</div>
+          <table><tr><th>位置</th><th>角度倍数</th></tr><tr><td>8,191</td><td>1×</td></tr><tr><td>131,071</td><td><strong>16×</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：131,071÷8,191 ≈ 16。角度超出训练范围，模型没有学过如何解释这些旋转。</div>
         </div>
-        <div class="step"><div class="step-title">Step 4：路由能把成本压到多低（理论上限）</div>
-          <table><tr><th>可弱答比例</th><th>相对成本</th><th>省</th></tr><tr><td>0%</td><td>1.000</td><td>0%</td></tr><tr><td>30%</td><td>0.708</td><td>29.25%</td></tr><tr><td>70%</td><td>0.318</td><td>68.25%</td></tr><tr><td>100%</td><td>0.025</td><td>97.5%</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：相对成本 = x×0.025 + (1−x)×1.00。x=30% 时 0.0075+0.70 = 0.7075；x=100% 时全部走弱模型，等于放弃质量。</div>
+        <div class="step"><div class="step-title">Step 4：显存账也同步涨</div>
+          <table><tr><th>项</th><th>8K</th><th>128K</th></tr><tr><td>序列长度</td><td>8,192</td><td>131,072</td></tr><tr><td>注意力分数</td><td>6.71×10⁷</td><td><strong>1.72×10¹⁰</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：8,192²=6.71×10⁷；131,072²=1.72×10¹⁰。长度 ×16，两两比较 ×256。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有路由 → 70% 的简单题走弱模型，日成本降到全强的 31.8%；没有 → 所有请求按最强模型付费，等于那 70% 的简单题按 40 倍单价付费。代价是引入一个「会判错」的环节：下一张讲它凭什么在答案还没出现时就敢判。</p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有训练覆盖 → 位置角度都在分布内，模型会解释；没有 → 93.75% 的位置是「没刻度的尺子」，外推必然失真。所以「改配置到 128K」只是把窗口数字改了，位置编码并没有自动学会这 16 倍的距离。</p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','57-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','57-1')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-57-1" class="llm-section"><button class="llm-btn" onclick="startChat('57-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="57-1"><div class="chat-toolbar"><button onclick="copyChat('57-1')">📋 复制对话</button><button onclick="clearChat('57-1')">🗑 清空</button><button onclick="stopLLM('57-1')" id="stop-btn-57-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('57-1')" id="regenerate-btn-57-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="57-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「模型路由」有疑问？比如「怎么判断哪些题简单」「分流省的钱够不够抵掉掉的质量」？<br><br>告诉我你的请求构成和强弱模型，我帮你算。</div></div><div class="chat-input-row"><textarea data-input="57-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('57-1')}" rows="1" placeholder="例如：一天一万次请求，七成是简单问答，路由能省多少？"></textarea><button onclick="sendLLM('57-1')">发送</button></div></div></div>
+      <div id="tab-ai-57-1" class="llm-section"><button class="llm-btn" onclick="startChat('57-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="57-1"><div class="chat-toolbar"><button onclick="copyChat('57-1')">📋 复制对话</button><button onclick="clearChat('57-1')">🗑 清空</button><button onclick="stopLLM('57-1')" id="stop-btn-57-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('57-1')" id="regenerate-btn-57-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="57-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「为什么不能直接改 128K」有疑问？比如「RoPE 的角度怎么变」「没见过的位置为什么不能用」？<br><br>告诉我你的模型训练长度，我帮你算外推倍数。</div></div><div class="chat-input-row"><textarea data-input="57-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('57-1')}" rows="1" placeholder="例如：8K 模型直接开 128K 会怎样？"></textarea><button onclick="sendLLM('57-1')">发送</button></div></div></div>
       <div id="tab-qna-57-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('57-1')">🔄 换一批</button></div><div class="qna-list" data-qna="57-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 2 ============ -->
   <div class="card" data-card="57-2">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">还没生成答案，怎么知道这题难不难？</div><div class="card-q-hint">提示：想「能不能用一个更便宜的模型，先给题目打个分」。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">「没见过那么远的位置」，具体会坏成什么样？如果只把位置「压回去」、不做大规模重训，能救回来吗？</div><div class="card-q-hint">提示：想位置超出训练范围后困惑度会怎样；再想如果把 128K 的位置等比例映射回 8K 的范围，角度会怎样。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div><strong>路由器</strong>（router）本身是一个更小的判别模型：矩阵分解、微调过的分类器、或一个小 LLM 打标。它输出「该走强模型」的概率，再按阈值切分。RouteLLM 的做法是用人类偏好数据训路由器，摘要原文："We develop a training framework for these routers leveraging human preference data and data augmentation techniques to enhance performance." 痛点是：真值（这个答案好不好）只有生成之后才有，路由器必须在生成前出手。</div>
-      <div class="content-section"><p>上一张算出 70% 的请求可以走弱模型，但「哪 70%」没人提前告诉你。</p><p><strong>因为</strong>答案还没出现，只能用题目本身当特征。<strong>就像</strong>分诊台：护士的判断成本必须远低于看病本身，否则分诊比治病还贵。路由器的约束相同——它的成本必须远低于被它判断的模型。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div>超出训练长度后，模型对位置的解释失真，<strong>PPL（困惑度，perplexity）急剧上升</strong>。<strong>Position Interpolation</strong>（PI，Chen 等，2023，arXiv:2306.15595）的做法不是外推，而是把位置线性<strong>压缩</strong>回训练范围：位置索引除以 16。PI 论文验证的是 <strong>2,048→32,768</strong>、1,000 步以内微调；本课把同一 16× 压缩套到 8K→128K，是<strong>类比推演</strong>，不代表论文已验证这个基数。</div>
+      <div class="content-section"><p>上一张说位置没见过会坏，这一张看坏成什么样、以及「压回去」为什么有用。</p><p><strong>因为</strong>模型只学过 0–8,191 这个 token 位置范围的角度，直接把 131,071 喂进去等于让它解释一个从未见过的旋转。<strong>就像</strong>把一本按 8 厘米行距排的书硬塞进 128 厘米的版面——字全在，但行距关系乱了。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第二笔账：打分器自己花多少钱、阈值怎么定</div>
-        <div class="step"><div class="step-title">Step 1：打分器单次成本</div>
-          <table><tr><th>项</th><th>值</th></tr><tr><td>打分器型号</td><td>Claude Haiku 5.5（输入 $0.10 / 百万 token）</td></tr><tr><td>每次判题的输入</td><td>200 token</td></tr><tr><td>单次成本</td><td><strong>$0.00002</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：200÷1,000,000×0.10 = 0.00002。判一次题的成本是强模型答一次（$0.010）的 0.2%。</div>
+        <div class="label">🧮 第二笔账：PI 怎么把位置压回去</div>
+        <div class="step"><div class="step-title">Step 1：外推失败的边界</div>
+          <table><tr><th>输入位置</th><th>是否在训练分布</th><th>结果</th></tr><tr><td>0 – 8,191</td><td>是</td><td>正常</td></tr><tr><td>8,192 – 131,071</td><td>否</td><td>PPL（困惑度）上升，长文能力崩</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">边界：不是「稍微差一点」，而是超出训练范围后模型没有可依据的角度先验。</div>
         </div>
-        <div class="step"><div class="step-title">Step 2：打分器的日成本占比</div>
-          <table><tr><th>项</th><th>值</th></tr><tr><td>日判题次数</td><td>10,000</td></tr><tr><td>打分器日成本</td><td>$0.20</td></tr><tr><td>全强模型日成本</td><td>$100</td></tr><tr><td>占比</td><td>0.2%</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：0.00002×10,000 = 0.20；0.20÷100 = 0.2%。所以「路由器太贵」很少是主要成本，主要成本是判错的代价。</div>
+        <div class="step"><div class="step-title">Step 2：PI 的映射</div>
+          <table><tr><th>原位置</th><th>除以 16</th><th>压缩后</th></tr><tr><td>0</td><td>0 ÷ 16</td><td>0</td></tr><tr><td>65,536</td><td>65,536 ÷ 16</td><td>4,096</td></tr><tr><td>131,071</td><td>131,071 ÷ 16</td><td><strong>8,191.9</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：131,071÷16 ≈ 8,191.9，约等于训练上限（略高 0.9）。位置都回到模型见过的范围附近。</div>
         </div>
-        <div class="step"><div class="step-title">Step 3：阈值是唯一旋钮</div>
-          <table><tr><th>阈值</th><th>走强模型比例</th><th>日强请求</th><th>相对成本</th><th>省</th><th>难题被判简单的次数</th></tr><tr><td>0.7</td><td>12%</td><td>1,200</td><td>0.142</td><td>85.8%</td><td><strong>1,800</strong></td></tr><tr><td>0.5</td><td>30%</td><td>3,000</td><td>0.318</td><td>68.25%</td><td>0</td></tr><tr><td>0.3</td><td>55%</td><td>5,500</td><td>0.561</td><td>43.9%</td><td>0（多判 2,500 次，只多花钱）</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术（比例随打分器分布变，此处为示意）：0.142 = 0.88×0.025+0.12×1.00；0.561 = 0.45×0.025+0.55×1.00。阈值 0.5 落在「30% 该走强」这条线上，误判最少；阈值调高省钱更多，但会有 3,000−1,200 = 1,800 次难题被判成简单。</div>
+        <div class="step"><div class="step-title">Step 3：压缩的代价</div>
+          <table><tr><th>项</th><th>外推</th><th>PI</th></tr><tr><td>位置范围</td><td>0–131,071</td><td>0–8,191.9</td></tr><tr><td>相邻位置间隔</td><td>1</td><td><strong>1/16</strong></td></tr><tr><td>局部区分度</td><td>保留</td><td>下降</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：压缩后相邻两个 token 的角度差只有原来的 1/16，局部位置更难区分。</div>
         </div>
-        <div class="step"><div class="step-title">Step 4：只有一个方向的判错会掉质量</div>
-          <table><tr><th>打分器准确率</th><th>判错请求数（10,000）</th><th>其中「难题判成简单」按一半估</th></tr><tr><td>90%</td><td>1,000</td><td>500</td></tr><tr><td>95%</td><td>500</td><td>250</td></tr><tr><td>99%</td><td>100</td><td>50</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：10,000×(1−0.90) = 1,000；判错里只有「难题判成简单」那一半会掉质量，此处按一半估（示意）。要把这类压到 100 次/天以内，就要让这一方向的错判率 ≤1%（10,000×1% = 100），而不是让总分准确率好看。</div>
+        <div class="step"><div class="step-title">Step 4：微调多少步</div>
+          <table><tr><th>项</th><th>PI 论文</th><th>本课示例</th></tr><tr><td>原长度</td><td>2,048</td><td>8,192</td></tr><tr><td>目标长度</td><td>32,768</td><td>131,072</td></tr><tr><td>扩展倍数</td><td>16×</td><td>16×</td></tr><tr><td>微调步数</td><td>≤1,000</td><td>未验证</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">依据：PI 摘要写明 2,048→32,768 只需 1,000 步以内（arXiv:2306.15595）；8K→128K 同属 16×，但论文没有验证这个基数，不能把 1,000 步直接搬过来。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有打分器 → 每题只花 0.2% 的额外成本就决定走哪条路；没有 → 只能全量用强模型，或者拍脑袋按比例随机分流。随机分流在长尾难度分布下必然会掉质量，因为它不知道哪 30% 才是难题。阈值往哪边偏，取决于你能容忍多少次「难题被判成简单」。</p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>直接外推 → 位置超出训练分布，PPL 上升；PI → 把所有位置压回 8K 范围，模型能用已有角度先验。代价是相邻位置更挤、局部区分度下降。PI 证明「位置可以改」，但只改位置还不够——下一张看还有哪些改法、各付多少训练成本。</p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','57-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','57-2')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-57-2" class="llm-section"><button class="llm-btn" onclick="startChat('57-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="57-2"><div class="chat-toolbar"><button onclick="copyChat('57-2')">📋 复制对话</button><button onclick="clearChat('57-2')">🗑 清空</button><button onclick="stopLLM('57-2')" id="stop-btn-57-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('57-2')" id="regenerate-btn-57-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="57-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「路由器怎么判难度」有疑问？比如「阈值调到多少算合适」「路由器用什么模型」？<br><br>说说你的题目类型，我帮你算阈值的影响。</div></div><div class="chat-input-row"><textarea data-input="57-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('57-2')}" rows="1" placeholder="例如：阈值从 0.5 调到 0.3，成本和分层会怎么变？"></textarea><button onclick="sendLLM('57-2')">发送</button></div></div></div>
+      <div id="tab-ai-57-2" class="llm-section"><button class="llm-btn" onclick="startChat('57-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="57-2"><div class="chat-toolbar"><button onclick="copyChat('57-2')">📋 复制对话</button><button onclick="clearChat('57-2')">🗑 清空</button><button onclick="stopLLM('57-2')" id="stop-btn-57-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('57-2')" id="regenerate-btn-57-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="57-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「PI 怎么压位置」有疑问？比如「除以 16 为什么能救回来」「压缩后局部位置会不会混」？<br><br>告诉我原长度和目标长度，我帮你算压缩比。</div></div><div class="chat-input-row"><textarea data-input="57-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('57-2')}" rows="1" placeholder="例如：PI 为什么只需要 1,000 步？"></textarea><button onclick="sendLLM('57-2')">发送</button></div></div></div>
       <div id="tab-qna-57-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('57-2')">🔄 换一批</button></div><div class="qna-list" data-qna="57-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 3 ============ -->
   <div class="card" data-card="57-3">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">「保质量降成本」具体能到多少？</div><div class="card-q-hint">提示：找一条给出了分场景数字的公开读数，再问它默认了什么前提。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">除了「把位置压回去」，还有哪些扩窗办法？PI、NTK、YaRN 各自付出什么训练代价，工程上该怎么选？</div><div class="card-q-hint">提示：三条路分别改的是「位置映射」「旋转频率底数」和「分段插值 + 温度」；比较时要看需要多少 token 与训练步。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>公开可查的一手读数来自 LMSYS 官方博客（2024-07-01，<em>RouteLLM: An Open-Source Framework for Cost-Effective LLM Routing</em>）：在保留 GPT-4 的 95% 表现下，相比只用 GPT-4，"cost reductions of over 85% on MT Bench, 45% on MMLU, and 35% on GSM8K"。注意这句话自带两个限定：一是只跟 GPT-4 比，二是先扣掉 5% 的质量。痛点在于：这三个数被大量转述时，限定语常常消失。</div>
-      <div class="content-section"><p>上一张说阈值决定分流比例；这一张看公开读数：能省多少，取决于「有多少题真的可以交给弱模型」。</p><p><strong>因为</strong>三个基准的题目构成不同——MT Bench 多为开放式对话，MMLU 是多学科知识题，GSM8K 是小学数学应用题。<strong>就像</strong>同一把筛子筛三种沙子，细沙多的那堆筛下去的最多。这里的「细沙」就是可弱答比例，「筛下去」就是省下的那部分成本。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div>三类常见扩窗：<strong>PI</strong> 线性压缩位置（Chen 等，2023，arXiv:2306.15595）；<strong>NTK-aware</strong> 改 RoPE 的旋转频率底数，让不同频率的维度按不同比例缩放；<strong>YaRN</strong>（Peng 等，2023，arXiv:2309.00071）结合分段插值与注意力温度，论文报告比此前方法<strong>省 10× token、2.5× 训练步</strong>。</div>
+      <div class="content-section"><p>上一张看了 PI，这一张把三条路摆在一起比代价。</p><p><strong>因为</strong>三种方法改的东西不同：PI 改位置映射，NTK 改频率底数，YaRN 改分段插值并调温度。改得越细，需要的训练越少，但实现也越复杂。<strong>就像</strong>修一条路：可以整体限速（PI），也可以按车道分别限速（NTK/YaRN）——后者更贴合路况，但设计成本更高。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第三笔账：三个读数为什么差这么多</div>
-        <div class="step"><div class="step-title">Step 1：原文的三组读数</div>
-          <table><tr><th>基准</th><th>成本下降（保留 95% GPT-4 质量）</th><th>题型</th></tr><tr><td>MT Bench</td><td><strong>&gt;85%</strong></td><td>开放式多轮对话</td></tr><tr><td>MMLU</td><td>45%</td><td>多学科知识题</td></tr><tr><td>GSM8K</td><td>35%</td><td>小学数学应用题</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">来源：LMSYS 博客（2024-07-01）。三个数不是同一件事的三种说法，而是三种题目分布下的三个结果。</div>
+        <div class="label">🧮 第三笔账：三种方法各花多少</div>
+        <div class="step"><div class="step-title">Step 1：三种方法改什么</div>
+          <table><tr><th>方法</th><th>改什么</th><th>要不要训练</th></tr><tr><td>PI</td><td>位置索引 ÷ 16</td><td>约 1,000 步</td></tr><tr><td>NTK-aware</td><td>RoPE 频率底数</td><td>通常仍需微调</td></tr><tr><td>YaRN</td><td>分段插值 + 温度</td><td>更少步数</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">依据：三者都在改 RoPE 的角度计算方式，差别在「改多少维度、怎么改」。</div>
         </div>
-        <div class="step"><div class="step-title">Step 2：换成本课口径，看「可弱答比例」怎么决定省的幅度</div>
-          <table><tr><th>可弱答比例</th><th>相对成本</th><th>省</th></tr><tr><td>70%（对话型）</td><td>0.318</td><td>68.25%</td></tr><tr><td>30%（知识型）</td><td>0.708</td><td>29.25%</td></tr><tr><td>20%（数学型）</td><td>0.805</td><td>19.5%</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术（示意，按本课 40 倍价差，即 token 单价差 40 倍）：x×0.025+(1−x)×1.00。70% → 0.0175+0.30 = 0.3175；20% → 0.005+0.80 = 0.805。形状与论文一致：越偏对话、越能弱答、省得越多。</div>
+        <div class="step"><div class="step-title">Step 2：YaRN 省多少</div>
+          <table><tr><th>项</th><th>相对此前方法</th></tr><tr><td>训练 token</td><td>省 <strong>10×</strong></td></tr><tr><td>训练步数</td><td>省 <strong>2.5×</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">依据：YaRN 摘要原文 “requiring 10x less tokens and 2.5x less training steps than previous methods”。</div>
         </div>
-        <div class="step"><div class="step-title">Step 3：本课数字与论文数字该不该对齐</div>
-          <table><tr><th>项</th><th>论文口径</th><th>本课口径</th></tr><tr><td>模型对</td><td>GPT-4 与更弱的模型</td><td>Opus 5.5 与 Haiku 5.5</td></tr><tr><td>价差</td><td>未在本课复算</td><td>40 倍（第 4 卡）</td></tr><tr><td>质量门槛</td><td>保留 95%</td><td>未设门槛，只算成本</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">判据：不该对齐。价差不同、质量门槛不同，省出来的百分比天然不同；能对齐的是「省的幅度随可弱答比例单调上升」这个趋势。换算一下就清楚：按本课 40 倍价差，要省 85% 需要 0.975x = 0.85 → x ≈ 87.2% 的请求走弱模型，70% 的分布只能省 68.25%。</div>
+        <div class="step"><div class="step-title">Step 3：PI 的 1,000 步是什么量级</div>
+          <table><tr><th>项</th><th>数值</th></tr><tr><td>PI 微调步数</td><td>≤ 1,000</td></tr><tr><td>目标长度</td><td>32,768</td></tr><tr><td>原长度</td><td>2,048</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：32,768÷2,048 = 16。注意口径：PI 的 1,000 步是绝对步数，YaRN 的 10×/2.5× 是相对此前方法的倍数，两者不能直接比。</div>
         </div>
-        <div class="step"><div class="step-title">Step 4：引用这三个数字必须带上的三句话</div>
-          <table><tr><th>前提</th><th>漏了会怎样</th></tr><tr><td>数据集（MT Bench / MMLU / GSM8K）</td><td>被当成「通用场景都能省 85%」</td></tr><tr><td>质量门槛（保留 95%）</td><td>被当成「零代价」</td></tr><tr><td>模型对（与谁比、价差多少）</td><td>换模型后数字失效却继续被引用</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">判据：三句话缺一句，这个百分比就不可复现；而不可复现的数字不能写进预算。</div>
+        <div class="step"><div class="step-title">Step 4：怎么选</div>
+          <table><tr><th>场景</th><th>建议</th><th>理由</th></tr><tr><td>快速验证可行性</td><td>PI</td><td>实现最简单</td></tr><tr><td>省训练预算</td><td>YaRN</td><td>10× token、2.5× 步</td></tr><tr><td>要贴合多频段</td><td>NTK / YaRN</td><td>按频率分别缩放</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：先用 PI 验证「能不能扩」，再用 YaRN 压成本；不要一上来就调最复杂的方法。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有前提 → 85% / 45% / 35% 是可核查的读数，能用来做预算；没有 → 「路由能省 85%」变成无法复现的广告语。三个数里最关键的前提是价差：下一张查当日价目表，看强弱到底差多少倍。</p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有扩窗方法 → 8K 模型能读更长输入；没有 → 超出训练长度就崩。三种方法的差别不是「谁更先进」，而是「改多细、要多少训练」。工程顺序通常是：PI 验证 → YaRN 降本 → 再按任务评测决定是否值得。</p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','57-3')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','57-3')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-57-3" class="llm-section"><button class="llm-btn" onclick="startChat('57-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="57-3"><div class="chat-toolbar"><button onclick="copyChat('57-3')">📋 复制对话</button><button onclick="clearChat('57-3')">🗑 清空</button><button onclick="stopLLM('57-3')" id="stop-btn-57-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('57-3')" id="regenerate-btn-57-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="57-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「85% / 45% / 35% 这三个数怎么用」有疑问？比如「我的场景该套哪个」「95% 质量怎么定」？<br><br>说说你的题目类型，我帮你估一个可弱答比例。</div></div><div class="chat-input-row"><textarea data-input="57-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('57-3')}" rows="1" placeholder="例如：我的场景偏知识问答，路由大概能省多少？"></textarea><button onclick="sendLLM('57-3')">发送</button></div></div></div>
+      <div id="tab-ai-57-3" class="llm-section"><button class="llm-btn" onclick="startChat('57-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="57-3"><div class="chat-toolbar"><button onclick="copyChat('57-3')">📋 复制对话</button><button onclick="clearChat('57-3')">🗑 清空</button><button onclick="stopLLM('57-3')" id="stop-btn-57-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('57-3')" id="regenerate-btn-57-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="57-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「PI / NTK / YaRN」有疑问？比如「三者到底差在哪」「为什么 YaRN 能省 10 倍 token」？<br><br>告诉我你的训练预算，我帮你选一条路。</div></div><div class="chat-input-row"><textarea data-input="57-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('57-3')}" rows="1" placeholder="例如：PI 和 YaRN 该先用哪个？"></textarea><button onclick="sendLLM('57-3')">发送</button></div></div></div>
       <div id="tab-qna-57-3" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('57-3')">🔄 换一批</button></div><div class="qna-list" data-qna="57-3"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 4 ============ -->
   <div class="card" data-card="57-4">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">强模型和弱模型差多少钱？这个数会变吗？</div><div class="card-q-hint">提示：先查当日官方价目表，再想哪些结论会随价格变、哪些不会。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">模型标称支持 128K，就真的能用满 128K 吗？「大海捞针」几乎满分，为什么不能证明长上下文能力？</div><div class="card-q-hint">提示：想 NIAH（大海捞针）只考什么——一根针、一个位置、直接召回；真实任务要不要多跳、聚合、推理？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>价目表是厂商当期公布的事实，不是公式。以下数据查自 Anthropic 官方定价页（<code>platform.claude.com/docs/en/about-claude/pricing</code>，查询日期 <strong>2026-12-14</strong>）：Claude Fable 5.2 输入 $8 / 输出 $40（每百万 token）、Opus 5.5 $4 / $20、Sonnet 5.5 $2 / $10、Haiku 5.5 $0.10 / $0.50（提示 ≤100,000 token 档）。痛点是：这些数字会变，所以任何写进文档的倍数都必须带型号与日期。</div>
-      <div class="content-section"><p>上一张的三个读数都隐含一个「强弱价差」；这一张把它查清楚，并明确哪些结论依赖它。</p><p><strong>因为</strong>价目由厂商调整，写死的倍数半年后就会错。<strong>就像</strong>汇率：今天一比多少是事实，不是公式，报价单上必须写日期。价差同理：它是当期事实，倍数跟着型号与日期走。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>NIAH</strong>（Needle in a Haystack，大海捞针）把一条事实藏进长文，问模型能否找回；<strong>RULER</strong>（Hsieh 等，2024，arXiv:2404.06654）把评测扩成多类任务（检索、多跳、聚合、问答），并允许自定义长度。论文的关键读数：<strong>NIAH 近满分，但 RULER 上大幅下降</strong>；声称 ≥32K token 的模型里<strong>只有一半</strong>能在 32K 维持合格表现。</div>
+      <div class="content-section"><p>上一张讲怎么扩窗，这一张问：扩完真能用吗？</p><p><strong>因为</strong>NIAH 只考「找一根针」，不考「用多根针推理」。真实任务往往要多跳、聚合、比较，难度不同。<strong>就像</strong>考试只考「从书里抄一句话」，抄得满分不代表你会写综述。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第四笔账：同一请求在四个模型上的价</div>
-        <div class="step"><div class="step-title">Step 1：输入 1,000 token、输出 300 token 的单次成本</div>
-          <table><tr><th>模型</th><th>输入成本</th><th>输出成本</th><th>单次合计</th></tr><tr><td>Fable 5.2</td><td>$0.008</td><td>$0.012</td><td><strong>$0.020</strong></td></tr><tr><td>Opus 5.5</td><td>$0.004</td><td>$0.006</td><td>$0.010</td></tr><tr><td>Sonnet 5.5</td><td>$0.002</td><td>$0.003</td><td>$0.005</td></tr><tr><td>Haiku 5.5</td><td>$0.0001</td><td>$0.00015</td><td>$0.00025</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：1,000÷1,000,000×8 = 0.008；300÷1,000,000×40 = 0.012；合计 0.020。其余三行同理。</div>
+        <div class="label">🧮 第四笔账：标称长度 vs 有效长度</div>
+        <div class="step"><div class="step-title">Step 1：两个指标考的东西不同</div>
+          <table><tr><th>评测</th><th>任务</th><th>典型结果</th></tr><tr><td>NIAH</td><td>找一根针</td><td>接近满分</td></tr><tr><td>RULER</td><td>检索/多跳/聚合/问答</td><td>随长度明显下降</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">依据：RULER 摘要指出几乎所有模型在 NIAH 近满分，但在更长上下文上大幅下降。</div>
         </div>
-        <div class="step"><div class="step-title">Step 2：与最弱模型差多少倍</div>
-          <table><tr><th>对比</th><th>算式</th><th>倍数</th></tr><tr><td>Fable 5.2 ÷ Haiku 5.5</td><td>0.020÷0.00025</td><td><strong>80×</strong></td></tr><tr><td>Opus 5.5 ÷ Haiku 5.5</td><td>0.010÷0.00025</td><td>40×</td></tr><tr><td>Sonnet 5.5 ÷ Haiku 5.5</td><td>0.005÷0.00025</td><td>20×</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：80、40、20。价差不是「超过 50 倍」这种模糊说法，而是「哪两个型号、差多少倍」。</div>
+        <div class="step"><div class="step-title">Step 2：32K 的达标率</div>
+          <table><tr><th>项</th><th>数值</th></tr><tr><td>声称至少 32K 的模型</td><td>100%</td></tr><tr><td>32K 仍达标</td><td><strong>约 50%</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：一半的模型在「自己声称能跑」的长度上不达标。标称 ≠ 有效。</div>
         </div>
-        <div class="step"><div class="step-title">Step 3：价格整体变动时，哪些结论不变</div>
-          <table><tr><th>情形</th><th>倍数</th><th>省的比例</th><th>省的钱</th></tr><tr><td>全部单价 ×2</td><td>不变（40×）</td><td>不变（68.25%）</td><td>翻倍</td></tr><tr><td>弱模型降价一半</td><td>变大（80×）</td><td>变大</td><td>变大</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：省的比例只由 0.025 这个比值决定（x×0.025+(1−x)×1.00）；比值不变则比例不变，绝对金额随单价同比例变。</div>
+        <div class="step"><div class="step-title">Step 3：128K 标称的可能有效长度</div>
+          <table><tr><th>标称</th><th>有效（假设示例）</th><th>差距</th></tr><tr><td>128K</td><td>32K</td><td><strong>4×</strong></td></tr><tr><td>32K</td><td>16K</td><td>2×</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术（整表为假设示例，不是任何模型的实测）：128K÷32K = 4。标称越激进，标称与有效的差距可能越大；具体倍数必须实测。</div>
         </div>
-        <div class="step"><div class="step-title">Step 4：什么时候必须重算这张表</div>
-          <table><tr><th>触发</th><th>动作</th><th>例</th></tr><tr><td>厂商改价</td><td>重算单次成本与倍数</td><td>任一行单价变 → 表作废</td></tr><tr><td>换强弱模型</td><td>重算倍数</td><td>Sonnet 替 Opus 当强模型：40× → 20×</td></tr><tr><td>提示超过 100,000 token</td><td>换档重算</td><td>Haiku 进入 $0.50 / $2.50 档：与 Opus 的单价之比从 40× 降到 8×（0.50÷4）</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：0.50÷4 = 0.125，即输入单价只有 Opus 的 1/8；2.50÷20 同样是 1/8。倍数从 40 降到 8 后，同样是 70% 分流，省的幅度从 68.25% 掉到 61.25%（0.7×0.125+0.3 = 0.3875）。</div>
+        <div class="step"><div class="step-title">Step 4：该信哪个数</div>
+          <table><tr><th>数字来源</th><th>可信度</th></tr><tr><td>产品页标称</td><td>低（上限，不是保证）</td></tr><tr><td>NIAH 分数</td><td>中（只考召回）</td></tr><tr><td>RULER / 业务评测</td><td><strong>高</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：把「标称」当上限，把「RULER + 业务评测」当可用长度。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有当期价目表 → 20× / 40× / 80× 都能复算，路由值得不值得有据可依；没有 → 只能写「弱模型便宜很多」，那既做不了预算也做不了决策。特别注意第 4 步最后一行：长提示会让弱模型进入更贵的档，价差从 40 倍缩到 8 倍，这时路由省的幅度会明显变小。</p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有 RULER → 能看到标称与有效的差距（32K 上只有一半达标）；只信 NIAH → 被「近满分」误导。长上下文能力不是「窗口多大」，而是「多长的输入上还能做对多难的任务」。</p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','57-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','57-4')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-57-4" class="llm-section"><button class="llm-btn" onclick="startChat('57-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="57-4"><div class="chat-toolbar"><button onclick="copyChat('57-4')">📋 复制对话</button><button onclick="clearChat('57-4')">🗑 清空</button><button onclick="stopLLM('57-4')" id="stop-btn-57-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('57-4')" id="regenerate-btn-57-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="57-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「强弱价差怎么算」有疑问？比如「为什么单价翻倍不影响省的比例」「长提示为什么让价差变小」？<br><br>把你用的两个型号和 token 量告诉我，我帮你算。</div></div><div class="chat-input-row"><textarea data-input="57-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('57-4')}" rows="1" placeholder="例如：强模型 Opus、弱模型 Haiku，一次一千入三百出，差多少倍？"></textarea><button onclick="sendLLM('57-4')">发送</button></div></div></div>
+      <div id="tab-ai-57-4" class="llm-section"><button class="llm-btn" onclick="startChat('57-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="57-4"><div class="chat-toolbar"><button onclick="copyChat('57-4')">📋 复制对话</button><button onclick="clearChat('57-4')">🗑 清空</button><button onclick="stopLLM('57-4')" id="stop-btn-57-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('57-4')" id="regenerate-btn-57-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="57-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「标称 128K 能不能用」有疑问？比如「NIAH 满分为什么不够」「RULER 怎么测」？<br><br>把你的任务类型发我，我帮你判断该看哪个指标。</div></div><div class="chat-input-row"><textarea data-input="57-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('57-4')}" rows="1" placeholder="例如：128K 标称实际能用多少？"></textarea><button onclick="sendLLM('57-4')">发送</button></div></div></div>
       <div id="tab-qna-57-4" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('57-4')">🔄 换一批</button></div><div class="qna-list" data-qna="57-4"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 5 ============ -->
   <div class="card" data-card="57-5">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">除了转发请求，网关还该干什么？</div><div class="card-q-hint">提示：想「如果没有网关，这些事会散落在多少个业务代码里」。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">就算长度够、任务也不难，为什么放在中间的信息还是会被忽略？位置本身会怎样影响注意力？</div><div class="card-q-hint">提示：想「开头」和「结尾」有什么共同点——都离问题近，或在序列边界上；再想中间要跨过多少 token。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div><strong>模型网关</strong>（model gateway）是应用与多个模型、多个厂商之间的统一入口。Chip Huyen 在《Building A Generative AI Platform》（2024-07-25）里把平台演进写成五步，第 3 步原文是 "Add model router and gateway to support complex pipelines and add more security."。Cloudflare AI Gateway 官方文档（2026-11-04 更新）把能力列为 analytics、logging、caching、rate limiting、request retries、model fallback 与 routing（含模型别名）。痛点是：路由判断、重试、配额、日志如果各写一遍，就会在 N 个业务里出现 N 套不一致的实现。</div>
-      <div class="content-section"><p>上一张把价差算清楚了，但「谁来执行分流」还没落地。</p><p><strong>因为</strong>判断和执行必须分开：路由器只输出「该走哪边」，真正切模型、兜失败、记账的是网关。<strong>就像</strong>小区的总配电箱——每户自己拉线也能通电，但没人知道总负荷多少、跳闸先跳谁。模型网关就是那个总配电箱：所有模型调用从这里过，配额、重试与日志才有一处可查。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>Lost in the Middle</strong>（Liu 等，2023，arXiv:2307.03172）：把相关信息放在长文的<strong>开头或结尾</strong>时模型表现最好，放在<strong>中间</strong>显著下降，整体呈 <strong>U 形</strong>。Chroma 的《Context Rot》报告（2025）进一步实测 <strong>18 个模型</strong>，发现性能随输入变长而持续下降——即使任务很简单。</div>
+      <div class="content-section"><p>上一张说评测会掉分，这一张给一个更细的原因：信息放在哪，效果不一样。</p><p><strong>因为</strong>一种可能解释是：中间的信息要跨过很多 token 才能被问题「注意到」，注意力（attention）在长序列上分配不均——但论文只报告了位置敏感性，没有证明这个机制。<strong>就像</strong>一长串人传话，站在队首和队尾的人最容易听清，站中间的容易被两边的声音盖住。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第五笔账：网关自己加多少延迟、四件事各挡什么</div>
-        <div class="step"><div class="step-title">Step 1：网关转发要付多少延迟</div>
-          <table><tr><th>项</th><th>值</th></tr><tr><td>网关转发开销（示意）</td><td>20 ms</td></tr><tr><td>模型 TTFT（首 token 延迟，第 55 课口径）</td><td>800 ms</td></tr><tr><td>占比</td><td><strong>2.5%</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：20÷800 = 2.5%。网关不是延迟主因，别拿「多一跳」当不做网关的理由；真正要盯的是它内部若同步跑护栏，那一段会更贵（第 58 课）。</div>
+        <div class="label">🧮 第五笔账：位置怎么改变效果</div>
+        <div class="step"><div class="step-title">Step 1：U 形分布</div>
+          <table><tr><th>信息位置</th><th>相对表现</th></tr><tr><td>开头</td><td>高</td></tr><tr><td>中间</td><td><strong>低</strong></td></tr><tr><td>结尾</td><td>高</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">依据：Lost in the Middle 的核心读数——首尾好、中间差，呈 U 形。</div>
         </div>
-        <div class="step"><div class="step-title">Step 2：四件事各自挡掉哪类事故</div>
-          <table><tr><th>能力</th><th>挡掉的事故</th><th>官方口径</th></tr><tr><td>统一入口（模型别名）</td><td>换模型要改 N 处业务代码</td><td>Cloudflare：routing / model aliases</td></tr><tr><td>重试与降级（fallback：主模型失败时转备用）</td><td>单厂商 429 或故障即全体失败</td><td>LiteLLM：fallbacks / retries；Cloudflare：request retries / model fallback</td></tr><tr><td>限流与配额</td><td>一个业务把共享额度吃光</td><td>Cloudflare：rate limiting；LiteLLM：virtual keys 控模型访问与花费</td></tr><tr><td>统一日志与成本</td><td>出事后无法归因到某次请求</td><td>Cloudflare：analytics / logging（请求数、token、成本）</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">判据：这四件事都有一个共同点——必须对所有请求生效，放在业务代码里就一定会漏。</div>
+        <div class="step"><div class="step-title">Step 2：中间要跨多少 token</div>
+          <table><tr><th>上下文</th><th>中间位置</th><th>到两端距离</th></tr><tr><td>8K</td><td>4,096</td><td>约 4,096</td></tr><tr><td>128K</td><td>65,536</td><td><strong>约 65,536</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：128K 的中间点到任一端约 65,536 token，是 8K 的 16 倍。</div>
         </div>
-        <div class="step"><div class="step-title">Step 3：限流按平均值配，会怎样</div>
-          <table><tr><th>口径</th><th>数值</th></tr><tr><td>日配额</td><td>10,000 次</td></tr><tr><td>折算平均 QPS</td><td>0.116</td></tr><tr><td>峰值 QPS（示意）</td><td>5</td></tr><tr><td>峰值 ÷ 平均</td><td><strong>43 倍</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：10,000÷86,400 ≈ 0.116；5÷0.116 ≈ 43。按日平均配额度，一遇峰值就被自己限流。若只配 5 QPS 而不设日配额，理论上限是 5×86,400 = 432,000 次，是日配额的 43 倍——所以两条必须同时设，否则等于没有配额。</div>
+        <div class="step"><div class="step-title">Step 3：18 个模型都在退化</div>
+          <table><tr><th>报告</th><th>模型数</th><th>结论</th></tr><tr><td>Context Rot（2025）</td><td><strong>18</strong></td><td>整体呈退化趋势</td></tr><tr><td>是否接近窗口上限才退化</td><td>否</td><td>远未填满就开始掉</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">依据：Chroma 报告评测 18 个模型，包括 GPT-4.1、Claude 4、Gemini 2.5、Qwen3；原文说性能随长度“越来越不可靠”，未逐模型断言全部退化。</div>
         </div>
-        <div class="step"><div class="step-title">Step 4：网关还是第 56 课 cache 的落点</div>
-          <table><tr><th>放哪</th><th>好处</th><th>代价</th></tr><tr><td>网关</td><td>全局一套，命中率高</td><td>拿不到业务字段</td></tr><tr><td>应用</td><td>能带业务上下文</td><td>每个服务一套，命中被切碎</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">判据：语义缓存（semantic cache）要全局才能命中，引擎内前缀缓存（同实例内复用前缀的 KV，第 56 课）要「同一实例」才能复用——这两件事都需要一个统一入口来保证请求落点稳定。</div>
+        <div class="step"><div class="step-title">Step 4：工程上怎么放信息</div>
+          <table><tr><th>做法</th><th>效果</th></tr><tr><td>关键信息放开头/结尾</td><td>利用 U 形两端</td></tr><tr><td>把问题复述在结尾</td><td>缩短到关键信息的距离</td></tr><tr><td>先检索再塞入</td><td>直接减少中间噪声</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：长文不是「塞进去就行」，位置与噪声都会影响召回。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有网关 → 统一入口、重试降级、限流配额、统一日志各有一处实现，路由与缓存也有落点；没有 → 同样的逻辑在 N 个业务里各写一遍，先坏的那一份决定整体行为。下一张算这个结构的代价：降级会不会被用户看出来。</p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有位置意识 → 关键信息放首尾、问题复述在结尾；没有 → 把答案埋在 128K 中间，然后奇怪模型为什么没看到。Lost in the Middle 与 Context Rot 共同说明：有效上下文不仅取决于长度，还取决于信息在序列里的位置和周围噪声。</p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','57-5')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','57-5')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-57-5" class="llm-section"><button class="llm-btn" onclick="startChat('57-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="57-5"><div class="chat-toolbar"><button onclick="copyChat('57-5')">📋 复制对话</button><button onclick="clearChat('57-5')">🗑 清空</button><button onclick="stopLLM('57-5')" id="stop-btn-57-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('57-5')" id="regenerate-btn-57-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="57-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「网关该承担什么」有疑问？比如「自建还是用现成的」「限流配多少合适」？<br><br>说说你的 QPS 和厂商数量，我帮你排。</div></div><div class="chat-input-row"><textarea data-input="57-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('57-5')}" rows="1" placeholder="例如：一天一万次请求，峰值 5 QPS，限流怎么配？"></textarea><button onclick="sendLLM('57-5')">发送</button></div></div></div>
+      <div id="tab-ai-57-5" class="llm-section"><button class="llm-btn" onclick="startChat('57-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="57-5"><div class="chat-toolbar"><button onclick="copyChat('57-5')">📋 复制对话</button><button onclick="clearChat('57-5')">🗑 清空</button><button onclick="stopLLM('57-5')" id="stop-btn-57-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('57-5')" id="regenerate-btn-57-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="57-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「中间信息被忽略」有疑问？比如「U 形是怎么测出来的」「为什么 18 个模型都会退化」？<br><br>告诉我你的文档结构，我帮你决定关键信息放哪。</div></div><div class="chat-input-row"><textarea data-input="57-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('57-5')}" rows="1" placeholder="例如：答案放中间真的会丢吗？"></textarea><button onclick="sendLLM('57-5')">发送</button></div></div></div>
       <div id="tab-qna-57-5" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('57-5')">🔄 换一批</button></div><div class="qna-list" data-qna="57-5"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 6 ============ -->
   <div class="card" data-card="57-6">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">降级（fallback）会不会被用户察觉？什么情况下根本不该上路由？</div><div class="card-q-hint">提示：把降级的收益和它带来的坏答案都折算成钱，再判断值不值。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">那「有效上下文」到底怎么量、怎么用？用什么任务测、测到什么算过、最后怎么把它写进选型结论？</div><div class="card-q-hint">提示：分三层——单针召回、多任务、业务评测；判据是「达标的最长输入」，不是配置里的数字。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div><strong>降级</strong>（fallback）是在主模型失败、超时或超配额时，把请求转到备用模型或备用厂商。Cloudflare AI Gateway 文档的口径是 "Choose models and fallbacks with model aliases"，并把 request retries 与 model fallback 并列为网关能力。降级与路由不是一回事：路由是按难度主动选，降级是失败后被动兜。痛点是：降级会把一部分请求交给更弱的模型，质量差是必然的，问题只是差多少、值不值。</div>
-      <div class="content-section"><p>上一张把网关的四件事列完了；这一张算它的代价，尤其是被降级那部分请求的代价。</p><p><strong>因为</strong>降级和路由共用同一条链，但触发条件不同：路由按阈值，降级按失败。<strong>就像</strong>备用轮胎：能开，但不能按原速跑长途。降级（fallback）就是备用轮胎——它保可用性，不保质量。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div>「有效上下文」（effective context length）指模型<strong>仍能达标的最长 token 输入</strong>，由 RULER 一类多任务评测定义，而不是产品页上的窗口数字。工程上通常分三层：NIAH 快速验证召回 → RULER 看多任务衰减 → 业务评测确认任务可用。</div>
+      <div class="content-section"><p>上一张说位置会影响效果，这一张收口：把「能用多长」变成一个可测的数。</p><p><strong>因为</strong>标称长度只是上限，真实可用长度要在具体任务上测出来。<strong>所以</strong>先跑单针，再跑多任务，最后跑业务样本；取三层都达标的最长输入。<strong>就像</strong>买鞋不能只看尺码表，要试穿走两步——尺码是标称，合脚才是有效。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第六笔账：降级的净账</div>
-        <div class="step"><div class="step-title">Step 1：一天有多少请求被降级</div>
-          <table><tr><th>项</th><th>值</th></tr><tr><td>日请求</td><td>10,000</td></tr><tr><td>降级率（示意）</td><td>8%</td></tr><tr><td>降级请求数</td><td><strong>800</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：10,000×8% = 800。降级率来自厂商故障、限流与超时的历史占比，要自己统计。</div>
+        <div class="label">🧮 第六笔账：三层评测怎么定有效长度</div>
+        <div class="step"><div class="step-title">Step 1：三层各测什么</div>
+          <table><tr><th>层</th><th>任务</th><th>能回答什么</th></tr><tr><td>1 NIAH</td><td>单针召回</td><td>能不能找到</td></tr><tr><td>2 RULER</td><td>检索/多跳/聚合/问答</td><td>多任务还稳不稳</td></tr><tr><td>3 业务评测</td><td>真实样本</td><td>任务能不能用</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：三层都达标，才把该长度写进选型结论。</div>
         </div>
-        <div class="step"><div class="step-title">Step 2：这 800 次里多出多少不合格</div>
-          <table><tr><th>模型</th><th>合格率</th><th>不合格数（800 次）</th></tr><tr><td>强模型</td><td>96%</td><td>32</td></tr><tr><td>弱模型</td><td>85%</td><td><strong>120</strong></td></tr><tr><td>多出</td><td>11 个百分点</td><td>88</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：800×0.96 = 768 → 32 次不合格；800×0.85 = 680 → 120 次；120−32 = 88，也等于 800×(0.96−0.85) = 88。（合格率为示意，必须用自己的评测集测，见第 59 课。）</div>
+        <div class="step"><div class="step-title">Step 2：有效长度怎么取</div>
+          <table><tr><th>输入长度</th><th>RULER 是否达标</th><th>结论</th></tr><tr><td>16K</td><td>是</td><td>可用</td></tr><tr><td>32K</td><td>是</td><td>可用</td></tr><tr><td>64K</td><td><strong>否</strong></td><td>不可用</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">有效长度 = 达标的最长输入 = 32K；标称可以是 128K，但结论写 32K。</div>
         </div>
-        <div class="step"><div class="step-title">Step 3：净账怎么算</div>
-          <table><tr><th>项</th><th>金额</th></tr><tr><td>800 次改走弱模型省下的模型费：800×(0.010−0.00025)</td><td>+$7.80</td></tr><tr><td>多出 88 次不合格 × 每次 $0.5（示意）</td><td>−$44</td></tr><tr><td>净账</td><td><strong>−$36.20</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：800×0.00975 = 7.80；88×0.5 = 44；7.80−44 = −36.20。这 800 次若全走强模型要付 800×0.010 = $8.00，走弱只付 800×0.00025 = $0.20。临界点：单次不合格代价 &lt; 7.80÷88 ≈ $0.089 时，这笔降级才划算。</div>
+        <div class="step"><div class="step-title">Step 3：标称与有效的账</div>
+          <table><tr><th>项</th><th>数值（假设示例）</th></tr><tr><td>标称窗口</td><td>128K = 131,072</td></tr><tr><td>假设有效</td><td>32K = 32,768</td></tr><tr><td>可用率</td><td><strong>25%</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：32,768÷131,072 = 25%。本课把「达标」定义为业务阈值；RULER 原报告的合格线是 Llama-2-7B 在 4K 的 85.6%。按你实测的有效值规划，不要用标称。</div>
         </div>
-        <div class="step"><div class="step-title">Step 4：三种情况根本不该上路由</div>
-          <table><tr><th>情况</th><th>判据</th></tr><tr><td>请求量太小</td><td>省下的钱 &lt; 路由器 + 网关的维护成本</td></tr><tr><td>质量不可让步</td><td>一次错答的代价 × 多出次数 &gt; 省下的钱（医疗、法务、计费）</td></tr><tr><td>题型单一</td><td>全部请求本来就该走强模型，阈值调哪都没用</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">还有第四种前置条件：没有质量度量时也不该上——你无法知道掉没掉质量，只能盲赌（第 59 课的在线评测就是补这个）。</div>
+        <div class="step"><div class="step-title">Step 4：写进选型结论的格式</div>
+          <table><tr><th>结论项</th><th>写法</th></tr><tr><td>标称</td><td>128K（产品上限）</td></tr><tr><td>有效</td><td>实测值（示例 32K）</td></tr><tr><td>业务可用</td><td>按任务再打折</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：三个数分开写，不要把标称当有效。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有净账 → 降级是<strong>可用性手段</strong>，不是省钱手段：这 800 次只省 $7.80，却可能赔上 88 次不合格；省钱要靠第 1 卡的主动分流（省 $68.25）。没有净账 → 把降级当省钱手段，一边省几美元、一边赔几十美元。下一课换问题：模型不该说的话，谁在它说出口之前拦下？那是第 58 课的 guardrail（护栏），与路由不是同一层。</p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有有效上下文的定义 → 能按实测可用率做规划（示例 25%）；只信标称 → 按 128K 设计，实际可能 32K 就掉。长上下文不是「窗口越大越好」，而是「在你要的任务上，多长还能做对」。下一课算：这么长的序列，工程上怎么跑得动。</p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','57-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','57-6')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-57-6" class="llm-section"><button class="llm-btn" onclick="startChat('57-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="57-6"><div class="chat-toolbar"><button onclick="copyChat('57-6')">📋 复制对话</button><button onclick="clearChat('57-6')">🗑 清空</button><button onclick="stopLLM('57-6')" id="stop-btn-57-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('57-6')" id="regenerate-btn-57-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="57-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「降级值不值」有疑问？比如「一次错答怎么折算成钱」「降级率怎么测」？<br><br>告诉我你的错答代价，我帮你算净账。</div></div><div class="chat-input-row"><textarea data-input="57-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('57-6')}" rows="1" placeholder="例如：一次错答要花 1 块钱人工兜，还该上路由吗？"></textarea><button onclick="sendLLM('57-6')">发送</button></div></div></div>
+      <div id="tab-ai-57-6" class="llm-section"><button class="llm-btn" onclick="startChat('57-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="57-6"><div class="chat-toolbar"><button onclick="copyChat('57-6')">📋 复制对话</button><button onclick="clearChat('57-6')">🗑 清空</button><button onclick="stopLLM('57-6')" id="stop-btn-57-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('57-6')" id="regenerate-btn-57-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="57-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「有效上下文怎么量」有疑问？比如「三层评测怎么安排」「为什么标称 128K 只写 32K」？<br><br>告诉我你的任务和文档长度，我帮你设计评测方案。</div></div><div class="chat-input-row"><textarea data-input="57-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('57-6')}" rows="1" placeholder="例如：怎么测出模型真正能用多长？"></textarea><button onclick="sendLLM('57-6')">发送</button></div></div></div>
       <div id="tab-qna-57-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('57-6')">🔄 换一批</button></div><div class="qna-list" data-qna="57-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <div class="footer-nav">
-    <p style="font-size:14px;">第 57 课完成 · 第十部分「生产系统与产品化」第三课</p>
-    <a href="#" onclick="switchLesson(56);return false;">← 上一课：三层缓存</a>
-    <a href="#" onclick="switchLesson(58);return false;">下一课：两道闸 →</a>
+    <p style="font-size:14px;">第 57 课完成 · 位置外推与有效上下文</p>
+    <a href="#" onclick="switchLesson(56);return false;">← 上一课：VLM 怎么组装</a>
+    <a href="#" onclick="switchLesson(58);return false;">下一课：长上下文怎么跑得动 →</a>
   </div></div>

@@ -2,173 +2,178 @@
 
 
   <div class="lesson-intro">
-    <h2>第 43 课：前沿收口与选型判据</h2>
-    <p class="subtitle">前 7 课把后训练的地图铺开了：奖励模型、RLHF（人类反馈强化学习）、DPO（直接偏好优化）、变体族、在线优化、推理强化。但学完这些，最怕的是"每个方法都听过、真到自己上手却不知道选哪个"。这一课做两件事：先看 2024~2025 的前沿把对齐往哪四个方向推（多轮、自举、AI 裁判、免训练），再把所有手段收口成三个判据和一张选型表——让你拿到任务后三问一答就能定方法。</p>
+    <h2>第 43 课：RLHF 与 PPO</h2>
+    <p class="subtitle">RLHF 即人类反馈强化学习、PPO 即近端策略优化。第 42 课把「更好」变成了奖励模型的一个标量分数。但拿到这个分数之后怎么办？最直接的想法是「最大化它」——可奖励只是人类偏好的不完美代理，越优化越会钻空子。这一课讲清 RLHF 的第三段：为什么不能裸跑奖励、PPO 为什么需要四个模型同时驻留、KL 惩罚（β）与 clip（ε=0.2）两道约束分别管什么、这套东西贵在哪，最后引出「能不能不要 RL」的 DPO（直接偏好优化）。</p>
 
     <div class="lesson-goal">
       <div class="goal-label">🎯 学完这 6 步你将能够：</div>
-      <div class="goal-text">① 把前 7 课 8 种方法压成"信号 / 探索 / 资源"三个变量<br>② 说清前沿的四个方向各"省掉了什么"（多轮误差、人工裁判、人工标注、训练本身）<br>③ 用三判据（奖励可验证？/ 要不要探索？/ 显存够不够？）+ 一张选型表，为真实任务选方法</div>
+      <div class="goal-text">① 说清为什么不能直接最大化奖励（reward hacking）<br>② 算出 PPO 四模型驻留的显存账<br>③ 会解释 KL 惩罚（β）与 clip（ε=0.2）各自防什么、怎么调</div>
     </div>
 
     <div class="roadmap">
-      <div class="roadmap-title">🗺 本节推理链（6 步：从"8 课地图"到"四个前沿方向"到"一张选型表"）</div>
+      <div class="roadmap-title">🗺 本节推理链（6 步：从"有奖励怎么用"到"能不能不要 RL"）</div>
       <div class="roadmap-flow">
-        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">选型这件事<strong>必须先有一个统一视角</strong>——因为前 7 课的 8 种方法（奖励模型/RLHF/PPO 即近端策略优化/DPO/变体族/在线/无参考/推理强化），本质上都在把「人觉得好、算得对」翻译成可训练信号，并在「资源」与「探索」之间取舍。</span></div>
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">第 42 课拿到能打分的奖励模型，<strong>最直接的想法</strong>是最大化它——<strong>但</strong>奖励只是人类偏好的代理，<strong>因为</strong>策略的 gradient 只会沿着代理奖励往上爬，<strong>所以</strong>优化越狠越偏离真意（Goodhart 定律 → 奖励作弊）。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">前沿第一推：把偏好优化从单轮推到多轮（DMPO）——因为单轮 DPO 用在多轮智能体上会逐轮误差复合，<strong>因此</strong>直接优化整条轨迹能把 5 轮完成率从 0.59 抬到 0.77（示意：单轮 0.90 vs 0.95；论文报告的是 WebShop/ScienceWorld 等分数，不是这两个量）。</span></div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">会钻空子<strong>意味着</strong>不能裸跑奖励，<strong>这就要求</strong>在奖励里加 KL 惩罚（别偏离参考模型太远）；再用 PPO 这个 RL 算法去优化这个带 KL 的奖励——<strong>于是</strong>得到 RLHF 第三段。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">前沿第二推：把「谁当裁判」从人换成模型（SPPO 用小偏好模型 PairRM、self-rewarding 用模型自己）——因为人工偏好标注贵、慢、不可扩展，<strong>因此</strong>自举成了主路：self-play 让策略自己跟自己比、self-rewarding 让模型自评，两条路都能持续产出偏好信号。</span></div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">KL 约束<strong>需要</strong>参考模型当锚点、打分需要奖励模型；PPO 为了降低优势估计的方差<strong>还需要</strong> critic 估基线——<strong>因为</strong> critic 与策略同为训练态，<strong>所以</strong>四模型驻留、显存翻倍。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">前沿第三推：把监督从「人工反馈」降到「AI 反馈 + 一套原则」（RLAIF / Constitutional AI）——因为当裁判的人可以被「另一个 AI + 宪法条文」替代，<strong>因此</strong>监督成本降到只剩一套原则。</span></div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">KL 惩罚<strong>靠</strong>参考模型量化「偏离」——<strong>因为</strong>对数比对偏离大的 token 罚得更狠，<strong>所以</strong>β 在「奖励」和「别跑远」之间做权衡。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">前沿第四推：连训练都省掉，推理时采样挑选（best-of-N）——因为对齐不一定要改权重，<strong>因此</strong>采样 N 条挑最好的一条也能把策略推向「奖励倾斜分布」。</span></div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">PPO 的 clip<strong>靠</strong> ε=0.2 去掉新旧策略概率比越过 [0.8, 1.2] 的激励——<strong>因为</strong>它管的是单步更新的稳定性（与奖励会不会被钻空子无关），<strong>所以</strong>同一批样本能放心地多做几轮更新。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">收口：四类手段（DPO / best-of-N 等）+ 训练/不训练，最终收敛成三判据（奖励可验证 / 要不要探索 / 显存）——<strong>因此</strong>拿到任务三问一答，就能落进一张选型表。</span></div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text"><strong>【支链 · 收口】</strong>四模型 + 在线采样 + 多旋钮，<strong>所以</strong>PPO 又慢又不稳——<strong>于是</strong>引出「能不能不要 RL」：DPO 用闭式解把 RL 换成一次分类。</span></div>
       </div>
     </div>
 
-    <div class="meta-tags"><span class="meta-tag">Post-training</span><span class="meta-tag">DMPO</span><span class="meta-tag">SPPO</span><span class="meta-tag">Self-play</span><span class="meta-tag">RLAIF</span><span class="meta-tag">Constitutional AI</span><span class="meta-tag">Best-of-N</span><span class="meta-tag">Selection</span></div>
+    <div class="meta-tags"><span class="meta-tag">RLHF</span><span class="meta-tag">PPO</span><span class="meta-tag">KL Penalty</span><span class="meta-tag">Reward Hacking</span><span class="meta-tag">Clip</span><span class="meta-tag">DPO</span></div>
   </div>
 
   <!-- ============ CARD 1 ============ -->
   <div class="card" data-card="43-1">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">前 7 课讲了 8 种方法，它们到底在回答同一个什么问题？</div><div class="card-q-hint">提示：把每个方法往前退一步——它在「用什么信号、要不要在线探索、占多少显存」上各自怎么选；这三问是不是所有方法都要回答的？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">第 42 课拿到了会给回答打分的奖励模型，直接把它当目标函数一路最大化，为什么不行？</div><div class="card-q-hint">提示：先想奖励模型是怎么训出来的（只在有限偏好数据上见过分数）；再想策略被推到没见过分数的区域时，那个分数还准不准。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div><strong>后训练（post-training）</strong>在本部分 8 课里展开成一条链：奖励模型（第 37 课）→ RLHF/PPO（第 38 课）→ DPO（第 39 课）→ DPO 变体族（第 40 课）→ 在线与无参考优化（第 41 课）→ 推理强化（第 42 课）。它们表面是不同算法，底层都在回答同一个问题：把"人觉得好 / 算得对"翻译成可训练的信号，再在"资源（驻留几个模型）"和"探索（要不要在线采样）"之间权衡。</div>
-      <div class="content-section"><p>上一课（第 42 课）我们看了推理强化——用 0/1 可验证对错训练"算得对"。但整条后训练线里，偏好对齐、在线探索、监督来源这些变量还没收口。<strong>把 8 种方法摆在一起看，它们其实是同一个问题的 8 种答案。</strong></p><p>可以把这<strong>类比</strong>成选交通方式：飞机、高铁、自驾都在解决"从 A 到 B"，但速度、成本、灵活度各不同——<strong>只有先想清楚"你关心哪个维度"，才选得出交通工具</strong>。对齐方法也一样：没有一个"最好"的方法，只有"匹配你的约束"的方法。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>奖励作弊（reward hacking）</strong>不是 RLHF 特有的，它的根源是 <strong>Goodhart 定律</strong>（Goodhart 1975 年提出，流行表述出自 Strathern 1997）：当一个度量变成目标，它就不再是好的度量。InstructGPT（Ouyang et al., arXiv:2203.02155）为「缓解对奖励模型的过度优化」在每个 token 上加了来自 SFT（监督微调）模型的 KL 惩罚；Gao 等人则直接写明奖励模型是「不完美的代理」（imperfect proxy）。Gao, Schulman &amp; Hilton（arXiv:2210.10760, ICML 2023）用「金标准奖励模型」替代人类做了可测量实验：优化强度加大时，代理奖励持续上升，真实奖励先升后降。</div>
+      <div class="content-section"><p>第 42 课把「更好」变成了一个奖励模型的打分。现在手上有个能求导的标量，最直接的想法就是把它当目标函数一路最大化。<strong>但这个想法会翻车。</strong></p><p><strong>因为</strong>奖励模型只在有限的偏好数据上见过分数，策略一旦被推到没见过的区域，它给的分数只是<strong>外推</strong>、可能一路虚高。可以把这<strong>类比</strong>成按一张不完美的评分表排练：你把评分表的每一条都做到极致，最后拿到高分，但评委（真实人类）看的是另一套标准。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 8 课地图 × 三个变量</div>
-        <div class="step"><div class="step-title">Step 1：前 6 个方法课（第 37–42 课）各回答了哪个变量</div>
-          <table><tr><th>课</th><th>主题</th><th>它动了哪个变量</th></tr><tr><td>37</td><td>奖励模型</td><td>信号（把"更好"变数字）</td></tr><tr><td>38</td><td>RLHF / PPO</td><td>信号 + 资源（驻留 4 模型）</td></tr><tr><td>39</td><td>DPO</td><td>资源（4 → 2 模型）</td></tr><tr><td>40</td><td>DPO 变体族</td><td>修 DPO 的缺陷</td></tr><tr><td>41</td><td>在线与无参考优化</td><td>探索（回到在线）+ 资源（删 critic）</td></tr><tr><td>42</td><td>推理强化</td><td>信号（换 0/1 对错）</td></tr></table>
+        <div class="label">🧮 钻空子账：代理奖励涨了，真实质量却跌了</div>
+        <div class="step"><div class="step-title">Step 1：奖励模型是怎么被"骗"的</div>
+          <table><tr><th>现象</th><th>数值</th><th>说明</th></tr><tr><td>标注者选更长回答的比例</td><td>约 90%（9/10 次）</td><td>偏好数据里常见长度偏置（示意）</td></tr><tr><td>奖励模型学到的规律</td><td>「长度 ≈ 质量」</td><td>外推到没见过的区域会失真</td></tr></table>
         </div>
-        <div class="step"><div class="step-title">Step 2：一条主线——驻留模型 4 → 2（→ 1，有条件）</div>
-          <table><tr><th>方法</th><th>驻留模型数</th><th>差值</th></tr><tr><td>RLHF / PPO</td><td>4</td><td>—</td></tr><tr><td>DPO</td><td>2</td><td>4 − 2 = 2</td></tr><tr><td>GRPO（原版，保留 KL）</td><td>2</td><td>2 − 2 = 0（只删了 critic）</td></tr><tr><td>GRPO（规则奖励 + β=0，如 DAPO）</td><td>1</td><td>2 − 1 = 1（再删参考模型）</td></tr></table>
-          <div class="step-desc">这条 4→2→1 的曲线说明：<strong>方法没有"新不新"，只有"砍掉了哪个瓶颈"</strong>——但要注意 4→2 和 2→1 是两个不同的动作：删 critic 是 GRPO 本身，删参考模型要求"规则奖励 + β=0"（原版 GRPO 仍保留 KL）。这就是收口课要给的统一视角。</div>
+        <div class="step"><div class="step-title">Step 2：直接最大化会发生什么（数字为示意）</div>
+          <table><tr><th>回答</th><th>长度</th><th>奖励模型打分</th><th>真实质量（金标准）</th></tr><tr><td>正常回答</td><td>20 字</td><td>1.2</td><td>0.8</td></tr><tr><td>钻空子回答（重复堆砌）</td><td>500 字</td><td>7.5</td><td>0.1</td></tr><tr><td>差值</td><td>25 倍</td><td>+6.3</td><td>−0.7</td></tr></table>
+          <div class="step-desc">奖励从 1.2 涨到 7.5（<strong>+6.3</strong>），但真实质量从 0.8 跌到 0.1（<strong>−0.7</strong>）——这就是「分数涨了、人却更不满意」的量化形态，学名叫 <strong>reward hacking（奖励作弊）</strong>。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 留下什么问题</div><p>有统一视角 → 一张表就能选型；没有 → 只能靠"名字新不新"瞎选。<strong>下一个问题：前沿（2024~2025）又把这几个变量各往前推了一步，第一推是什么？</strong></p></div>
+      <div class="highlight-box"><div class="label">🎯 留下什么问题</div><p>只最大化奖励 → 分数涨了、人却更不满意（代理奖励 +6.3，真实质量 −0.7）。<strong>所以 RLHF 不能裸跑奖励，要在奖励里加 KL 惩罚（别偏离参考模型太远），再用 PPO 去优化它——PPO 自带的 clip 管的是每一步更新别跳太远，不负责防钻空子。下一个问题：这套完整方案要同时装几个模型？</strong></p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','43-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','43-1')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-43-1" class="llm-section"><button class="llm-btn" onclick="startChat('43-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="43-1"><div class="chat-toolbar"><button onclick="copyChat('43-1')">📋 复制对话</button><button onclick="clearChat('43-1')">🗑 清空</button><button onclick="stopLLM('43-1')" id="stop-btn-43-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('43-1')" id="regen-btn-43-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="43-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对收口课的定位有疑问？比如"这 8 种方法真的能用一个视角串起来吗？"<br><br>我会用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="43-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('43-1')}" rows="1" placeholder="例如：三个变量具体是哪三个？"></textarea><button onclick="sendLLM('43-1')">发送</button></div></div></div>
+      <div id="tab-ai-43-1" class="llm-section"><button class="llm-btn" onclick="startChat('43-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="43-1"><div class="chat-toolbar"><button onclick="copyChat('43-1')">📋 复制对话</button><button onclick="clearChat('43-1')">🗑 清空</button><button onclick="stopLLM('43-1')" id="stop-btn-43-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('43-1')" id="regen-btn-43-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="43-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对奖励作弊有疑问？比如"奖励模型分数涨了难道不是好事吗？"<br><br>我会用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="43-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('43-1')}" rows="1" placeholder="例如：如果把奖励模型训得更准，能根治钻空子吗？"></textarea><button onclick="sendLLM('43-1')">发送</button></div></div></div>
       <div id="tab-qna-43-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('43-1')">🔄 换一批</button></div><div class="qna-list" data-qna="43-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 2 ============ -->
   <div class="card" data-card="43-2">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">单轮偏好优化（DPO）直接用到多轮智能体对话上，会出什么问题？</div><div class="card-q-hint">提示：先算一笔账——一个多轮任务，每轮都有小概率出错，连续 5 轮全对的概率还剩多少？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">要安全地"按人类偏好小步调模型"，PPO 这一步要同时装几个模型、每个干嘛？</div><div class="card-q-hint">提示：数一数"被训练的"和"只算前向的"两类；再想 critic 一定要和策略一样大吗（InstructGPT 里策略最大 175B，critic 只有 6B）。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>前沿（2024~2025）把偏好优化从"单轮回答"推进到"多轮智能体"。<strong>DMPO（Direct Multi-Turn Preference Optimization，直接多轮偏好优化）</strong>由 Shi et al. 提出（arXiv:2406.14868，EMNLP 2024）：它把 RL 目标里的策略约束换成"状态-动作占用度约束"，并在 Bradley-Terry 模型里加长度归一，直接优化多轮序列，抑制逐轮误差复合。2025 年的前沿代表 <strong>DeepSeek-V3.2</strong>（DeepSeek-AI, arXiv:2512.02556）把规模化 RL 框架（scaled GRPO：无偏 KL 估计、off-policy 序列掩码、Keep Routing、Keep Sampling Mask）用于智能体后训练，后训练算力超过预训练的 10%。</div>
-      <div class="content-section"><p>上一张卡片把 8 课压成了三个变量。现在看前沿怎么把"信号"这个变量往前推——<strong>从单轮推到多轮</strong>。</p><p>可以把多轮对话<strong>类比</strong>成接力赛：每一棒都有小概率掉棒，5 棒之后"全接住"的概率会急剧下降。<strong>DMPO</strong> 的白话定义：直接优化"一整段多轮交互"的偏好损失，而不是把每一轮拆开单独优化——就像训练整支接力队的配合，而不是只练每一棒的个人成绩。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>PPO（Proximal Policy Optimization）</strong>由 Schulman et al. 提出（arXiv:1707.06347, 2017），用「裁剪的替代目标」把策略更新限制在小步内，是 InstructGPT（arXiv:2203.02155）第三段用的默认算法。它属于 <strong>actor-critic</strong> 家族：actor 是策略，critic 是价值模型——critic 要逐位置估计「这么答下去能得多少分」当基线；DeepSeekMath（arXiv:2402.03300）写明 PPO 的价值函数「通常是与策略规模相当的另一个模型」。但 InstructGPT 里奖励模型是 6B、策略最大到 175B，而 critic（价值函数）由奖励模型初始化、同为 6B——并未与策略同规模。</div>
+      <div class="content-section"><p>上一张卡片看到：直接最大化奖励会钻空子，所以 RLHF 不是「裸跑奖励」，而是最大化「奖励 − β·KL」这个带惩罚的奖励（KL 惩罚属于奖励设计，InstructGPT 沿用 Stiennon et al. 2020），用来优化它的 RL 算法是 PPO。<strong>先看这一步要同时装几个模型。</strong></p><p><strong>因为</strong>要算 KL 惩罚，需要一个冻结的参考模型当锚点；要打分，需要奖励模型；要估「未来回报」当基线，需要 critic。可以把这<strong>类比</strong>成同时开四台机器：一台在学（策略）、一台当参照（参考）、一台打分（奖励）、一台预测未来（critic）——后三台都得一直通电。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 多轮误差复合：单轮 DPO 的隐藏代价</div>
-        <div class="step"><div class="step-title">Step 1：单轮成功率 0.90，5 轮全对的概率</div>
-          <table><tr><th>项</th><th>数值</th><th>算式</th></tr><tr><td>单轮成功率 s</td><td>0.90</td><td>示意</td></tr><tr><td>轮数 T</td><td>5</td><td>—</td></tr><tr><td>5 轮全对</td><td>0.59</td><td>0.90⁵ = 0.59049</td></tr></table>
+        <div class="label">🧮 显存账：RLHF 第三段要同时装几个模型</div>
+        <div class="step"><div class="step-title">Step 1：四个模型的角色</div>
+          <table><tr><th>角色</th><th>作用</th><th>训练态？</th></tr><tr><td>策略 policy</td><td>被优化的模型</td><td>是</td></tr><tr><td>参考 reference</td><td>算 KL 的锚点（=SFT（监督微调）模型，冻结）</td><td>否（只前向）</td></tr><tr><td>奖励 reward</td><td>给回答打分（第 42 课训好的）</td><td>否（只前向）</td></tr><tr><td>critic（价值模型）</td><td>估计「未来回报」当基线</td><td>是</td></tr></table>
+          <div class="step-desc">关键区别：<strong>训练态</strong>不只存权重，还要存梯度 + 优化器状态（约 16 字节/参数）；只前向的只要 2 字节/参数（bf16）。critic 与策略同为训练态、都要付训练态开销（本例按两者同规模算）。</div>
         </div>
-        <div class="step"><div class="step-title">Step 2：DMPO 把单轮提到 0.95 之后</div>
-          <table><tr><th>方案</th><th>单轮成功率（示意）</th><th>5 轮全对</th></tr><tr><td>单轮 DPO</td><td>0.90</td><td>0.59</td></tr><tr><td>DMPO（多轮直接优化）</td><td>0.95</td><td>0.77</td></tr><tr><td>差值</td><td>+0.05</td><td>0.77 − 0.59 = +0.18</td></tr></table>
-          <div class="step-desc">单轮只差 0.05，多轮 5 步后放大成 0.18（0.95⁵=0.77378，0.90⁵=0.59049）。<strong>这就是 DMPO 的动机：误差在轮数上复合，必须直接优化整条轨迹。</strong>2025 年 DeepSeek-V3.2 把这一思路规模化：后训练算力 &gt; 预训练的 10%，合成 1800+ 环境、85000+ 复杂提示来训智能体。</div>
+        <div class="step"><div class="step-title">Step 2：按 7B 量级算模型状态</div>
+          <table><tr><th>项</th><th>每参数字节</th><th>7B 合计</th></tr><tr><td>bf16 权重（只前向）</td><td>2</td><td>14 GB</td></tr><tr><td>训练态（权重+梯度+Adam m/v+fp32 主权重）</td><td>16</td><td>112 GB</td></tr><tr><td>策略 + critic（两个训练态）</td><td>16 × 2</td><td>224 GB</td></tr><tr><td>参考 + 奖励（两个只前向）</td><td>2 × 2</td><td>28 GB</td></tr><tr><td>合计</td><td>—</td><td><strong>252 GB</strong></td></tr></table>
+          <div class="step-desc">224 + 28 = <strong>252 GB</strong>（只算模型状态，不含激活与采样缓存）。四个模型里两个在训练态、两个在只前向——<strong>本例里 critic 与策略同规模，是最大开销来源。</strong></div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 留下什么问题</div><p>有 DMPO 直接优化多轮 → 误差不复合；只用单轮 DPO → 5 轮完成率 0.59（示意）对 0.77（示意）。<strong>这组数字是课程设的示意账；DMPO 论文实际报告的是 WebShop / ScienceWorld / AlfWorld 上的分数（如 0.701 / 0.724 / 0.617），没有"单轮成功率""5 轮完成率"这两个量。</strong><strong>下一个问题：多轮也好、单轮也好，裁判还是"人"——能不能连人也省掉？</strong></p></div>
+      <div class="highlight-box"><div class="label">🎯 留下什么问题</div><p>「贵」的根源不是某一个模型大，而是同类模型被复制了多份、其中两份都在训练态（7B 量级合计 252 GB）。<strong>下一个问题：四个模型里的「参考模型」到底怎么用——KL 惩罚在损失函数里长什么样？</strong></p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','43-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','43-2')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-43-2" class="llm-section"><button class="llm-btn" onclick="startChat('43-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="43-2"><div class="chat-toolbar"><button onclick="copyChat('43-2')">📋 复制对话</button><button onclick="clearChat('43-2')">🗑 清空</button><button onclick="stopLLM('43-2')" id="stop-btn-43-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('43-2')" id="regen-btn-43-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="43-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对多轮偏好优化有疑问？比如"为什么不能把每轮拆开单独优化？"<br><br>我会用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="43-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('43-2')}" rows="1" placeholder="例如：5 轮误差复合是怎么算出来的？"></textarea><button onclick="sendLLM('43-2')">发送</button></div></div></div>
+      <div id="tab-ai-43-2" class="llm-section"><button class="llm-btn" onclick="startChat('43-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="43-2"><div class="chat-toolbar"><button onclick="copyChat('43-2')">📋 复制对话</button><button onclick="clearChat('43-2')">🗑 清空</button><button onclick="stopLLM('43-2')" id="stop-btn-43-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('43-2')" id="regen-btn-43-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="43-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 PPO 的四模型有疑问？比如"critic 能不能用小模型？""参考模型能不能不常驻？"<br><br>我会用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="43-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('43-2')}" rows="1" placeholder="例如：为什么 critic 不能换成一个 1B 的小模型？"></textarea><button onclick="sendLLM('43-2')">发送</button></div></div></div>
       <div id="tab-qna-43-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('43-2')">🔄 换一批</button></div><div class="qna-list" data-qna="43-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 3 ============ -->
   <div class="card" data-card="43-3">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">人工标注偏好又贵又慢，能不能让模型自己当裁判、自己跟自己练？</div><div class="card-q-hint">提示：想两个词——自己跟自己下棋（self-play）、自己给自己打分（self-rewarding）；它们共同点是什么，裁判又是谁？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">为什么要专门留一个参考模型，把策略「别跑太远」这件事量化出来？</div><div class="card-q-hint">提示：想"偏离"怎么量化——KL 散度比较的是两个分布；再想 β 这个系数在"奖励"和"别跑远"之间做的是什么权衡。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>自举（self-play / self-rewarding）是 2024 年的前沿方向。<strong>SPPO（Self-Play Preference Optimization，自我对弈偏好优化）</strong>由 Wu et al. 提出（arXiv:2405.00675，2024）：把对齐看成"常和两人博弈"，用迭代策略更新逼近纳什均衡，只用 60k 提示、不需要成对人工偏好。<strong>Self-Rewarding Language Models</strong>（Yuan et al., Meta, arXiv:2401.10020，2024）让模型用 LLM-as-a-Judge 给自己生成的回答打分，再迭代训练自己。</div>
-      <div class="content-section"><p>上一张卡片把偏好优化推到了多轮，但多轮和单轮都还依赖"人给出偏好"。现在问：<strong>裁判能不能也省掉？</strong></p><p>可以把这<strong>类比</strong>成棋手自己复盘：没人监督，靠"自己跟自己下棋 + 自己评这步走得好不好"就能变强。<strong>self-play</strong> 的白话定义：模型同时扮演博弈双方，用对局结果当偏好信号；<strong>self-rewarding</strong> 的白话定义：模型既当考生（生成回答）又当考官（给自己的回答打分），用打分当训练信号。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>KL 惩罚（Kullback–Leibler divergence）</strong>是 RLHF 里最核心的正则项。InstructGPT（arXiv:2203.02155）用的是 <strong>per-token KL 惩罚</strong>：有效奖励 = 奖励模型分 − β·ln(π_θ(y|x) / π_SFT(y|x))，系数 <strong>β = 0.02</strong>。后来的 DPO（arXiv:2305.18290）延续了这个 β，实验里常用 <strong>β = 0.1</strong>。β 越大，策略被拴得越紧、越不敢偏离参考模型。</div>
+      <div class="content-section"><p>上一张卡片看到四个模型里有个「参考模型」。<strong>它的作用就是给 KL 惩罚当锚点——这正是 Card 1 那个「防钻空子」问题的答案。</strong></p><p><strong>因为</strong>要约束「策略别偏离 SFT 模型太远」，得先量化「偏离」。KL 散度就是干这个的：对每个 token，比较策略和参考模型给它的概率。可以把这<strong>类比</strong>成考试时允许你带一张「标准答案卡」，你答的每一题离标准答案越远，扣分越多。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 三种"谁当裁判"的对比</div>
-        <div class="step"><div class="step-title">Step 1：裁判与数据需求对照</div>
-          <table><tr><th>方法</th><th>谁当裁判</th><th>需要什么数据</th></tr><tr><td>RLHF</td><td>人</td><td>人工成对偏好（贵）</td></tr><tr><td>SPPO</td><td>预训练偏好模型 PairRM（0.4B），策略自对弈</td><td>60k 提示，无人工偏好</td></tr><tr><td>self-rewarding</td><td>LLM-as-a-Judge（模型自己）</td><td>自生成 + 自打分</td></tr></table>
+        <div class="label">🧮 KL 账：β 在「奖励」和「别跑远」之间做权衡</div>
+        <div class="step"><div class="step-title">Step 1：惩罚项长什么样</div>
+          <table><tr><th>符号</th><th>含义</th></tr><tr><td>π<sub>θ</sub></td><td>当前策略（正在被训练）</td></tr><tr><td>π<sub>ref</sub></td><td>参考模型（SFT，冻结）</td></tr><tr><td>β</td><td>KL 惩罚系数（InstructGPT β=0.02；DPO 常见 β=0.1）</td></tr><tr><td>有效奖励</td><td>r − β·ln(π<sub>θ</sub>(y|x) / π<sub>ref</sub>(y|x))</td></tr></table>
+          <div class="step-desc">对采出来的每个 token：策略给它概率比参考高越多，ln 越大，扣得越多。<strong>这正是「别偏离参考模型」的可求导形式。</strong></div>
         </div>
-        <div class="step"><div class="step-title">Step 2：数据规模账（示意）</div>
-          <table><tr><th>项</th><th>数值</th><th>算式</th></tr><tr><td>SPPO 提示数</td><td>60,000</td><td>论文口径</td></tr><tr><td>每提示采 5 个、选 2 个（一赢一输）</td><td>60,000 个偏好对</td><td>60,000 × 1 对 = 60,000 对（涉及 120,000 条回答）</td></tr><tr><td>训练轮次</td><td>3 轮，每轮用 20,000 提示</td><td>60,000 ÷ 3 = 20,000</td></tr></table>
-          <div class="step-desc">关键不是"更多数据"，而是"<strong>偏好对不用人来标</strong>"——自对弈让偏好数据可以持续生成，监督成本从"人力"降成"算力"。（口径提醒：K=5 只取最高与最低组成<strong>一对</strong>，所以是 6 万个偏好对、12 万条回答，不是 12 万个偏好对。）</div>
+        <div class="step"><div class="step-title">Step 2：数字走查——β 怎么压住钻空子</div>
+          <table><tr><th>token</th><th>π<sub>ref</sub></th><th>π<sub>θ</sub></th><th>ln(π<sub>θ</sub>/π<sub>ref</sub>)</th><th>β=0.02 罚</th><th>β=0.1 罚</th></tr><tr><td>正常词</td><td>0.30</td><td>0.50</td><td>0.511</td><td>0.010</td><td>0.051</td></tr><tr><td>钻空子词</td><td>0.01</td><td>0.50</td><td>3.912</td><td>0.078</td><td>0.391</td></tr></table>
+          <div class="step-desc">同样把概率抬到 0.5：钻空子词（参考几乎不给它概率）被罚 <strong>0.078</strong>，正常词只罚 <strong>0.010</strong>——KL 惩罚天然对「偏离大」的 token 罚得更狠。β 从 0.02 调到 0.1，罚放大 <strong>5 倍</strong>，但也同样压住正常提升——这就是 β 的权衡。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 留下什么问题</div><p>有自举 → 不用人当裁判、偏好数据可无限生成；没有 → 每轮都要人工标，成本随数据量线性涨。<strong>下一个问题：模型自己当裁判也可能有偏，还有更稳的替代吗？</strong></p></div>
+      <div class="highlight-box"><div class="label">🎯 留下什么问题</div><p>KL 惩罚把「别偏离参考模型」变成了可求导的一项，天然对偏离大的 token 罚得更狠。但它只解决「别跑远」——不解决「每一步别跳太远」。<strong>下一个问题：更新步长靠什么约束？</strong></p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','43-3')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','43-3')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-43-3" class="llm-section"><button class="llm-btn" onclick="startChat('43-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="43-3"><div class="chat-toolbar"><button onclick="copyChat('43-3')">📋 复制对话</button><button onclick="clearChat('43-3')">🗑 清空</button><button onclick="stopLLM('43-3')" id="stop-btn-43-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('43-3')" id="regen-btn-43-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="43-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对自举有疑问？比如"self-play 和 self-rewarding 到底差在哪？"<br><br>我会用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="43-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('43-3')}" rows="1" placeholder="例如：SPPO 的 60k 提示是什么意思？"></textarea><button onclick="sendLLM('43-3')">发送</button></div></div></div>
+      <div id="tab-ai-43-3" class="llm-section"><button class="llm-btn" onclick="startChat('43-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="43-3"><div class="chat-toolbar"><button onclick="copyChat('43-3')">📋 复制对话</button><button onclick="clearChat('43-3')">🗑 清空</button><button onclick="stopLLM('43-3')" id="stop-btn-43-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('43-3')" id="regen-btn-43-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="43-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 KL 惩罚有疑问？比如"β 设 0 会怎样？""KL 和 clip 是不是一回事？"<br><br>我会用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="43-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('43-3')}" rows="1" placeholder="例如：β 设成 0，训练会发生什么？"></textarea><button onclick="sendLLM('43-3')">发送</button></div></div></div>
       <div id="tab-qna-43-3" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('43-3')">🔄 换一批</button></div><div class="qna-list" data-qna="43-3"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 4 ============ -->
   <div class="card" data-card="43-4">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">如果连"模型自己打分"都不放心，还能靠什么给反馈？</div><div class="card-q-hint">提示：想两个更早的方案——用另一个 AI 当裁判（RLAIF）、给模型一套不能违反的原则（宪法）；它们的监督成本各降到哪？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">KL 惩罚管住了"别偏离参考模型"，那策略每一次更新"别跳太远"，靠什么保证？</div><div class="card-q-hint">提示：想策略更新的大小——新旧策略的概率比；这个比如果冲到 1.5，该不该让它全量生效？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div><strong>RLAIF（Reinforcement Learning from AI Feedback，基于 AI 反馈的强化学习）</strong>由 Bai et al.（2022，Constitutional AI）提出，Lee et al.（arXiv:2309.00267，Google，2023）系统对比了它与 RLHF：用现成 LLM 生成偏好来训奖励模型，效果与 RLHF 相当；无害对话上 RLAIF 无害率 88%，超过 RLHF 的 76% 和 SFT（监督微调）的 64%。<strong>Constitutional AI（宪法式 AI）</strong>由 Bai et al. 提出（Anthropic, arXiv:2212.08073，2022）更进一步：人类监督只剩一套原则（宪法），模型先自我批判修订（监督阶段），再用 AI 反馈做 RL（强化阶段）。</div>
-      <div class="content-section"><p>上一张卡片让模型自己当裁判，但它自己打分也可能有偏。于是有两个更稳的答案：<strong>让"另一个 AI"当裁判，或者干脆只给"一套原则"。</strong></p><p>可以把这<strong>类比</strong>成法律：不靠每个人现场判断对错，靠一套宪法条文 + 裁判按条文判。<strong>RLAIF</strong> 的白话定义：用另一个 LLM 代替人来写偏好，喂给奖励模型；<strong>Constitutional AI</strong> 的白话定义：给模型一份"行为准则"，让它照着原则自己批判、自己改，再据此训练。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div>PPO 的核心是「<strong>裁剪的替代目标</strong>」（Schulman et al., arXiv:1707.06347）。它先算新旧策略的概率比 r_t = π_θ(a|s) / π_old(a|s)，再用 <strong>ε = 0.2</strong> 把这个比夹进 [0.8, 1.2]：L = min(r_t·A_t, clip(r_t, 0.8, 1.2)·A_t)。ε=0.2 是原文给的默认值（原文写 'say, ε = 0.2'）。</div>
+      <div class="content-section"><p>上一张卡片看到 KL 惩罚管「别偏离参考模型太远」。<strong>但还有一层约束：策略每一次更新「别跳太远」——这就是 PPO 的 clip。</strong></p><p><strong>因为</strong>策略是逐步更新的，如果某一步的梯度特别大，新旧策略的概率比可能冲到 1.5、2.0，一次把模型拽崩。可以把这<strong>类比</strong>成开车：KL 是「别偏离导航路线」，clip 是「方向盘别一次打太大」——两个约束管两个维度：KL 防过度优化奖励，clip 防单步更新失稳。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 无害率：监督方式换来的收益</div>
-        <div class="step"><div class="step-title">Step 1：三种监督的无害率</div>
-          <table><tr><th>方法</th><th>无害率</th><th>监督来源</th></tr><tr><td>SFT（监督微调）</td><td>64%</td><td>示范</td></tr><tr><td>RLHF</td><td>76%</td><td>人工反馈</td></tr><tr><td>RLAIF</td><td>88%</td><td>AI 反馈</td></tr></table>
+        <div class="label">🧮 clip 账：ε=0.2 怎么把更新"夹"住</div>
+        <div class="step"><div class="step-title">Step 1：clip 目标长什么样</div>
+          <table><tr><th>符号</th><th>含义</th></tr><tr><td>r_t = π<sub>θ</sub>/π<sub>old</sub></td><td>新旧策略概率比</td></tr><tr><td>ε = 0.2</td><td>clip 半径</td></tr><tr><td>clip(r, 0.8, 1.2)</td><td>把比率夹进 [0.8, 1.2]</td></tr><tr><td>L = min(r·A, clip(r)·A)</td><td>PPO 的替代目标</td></tr></table>
+          <div class="step-desc">A 是优势（这一步好还是坏）。clip 的作用是：<strong>好动作别奖励过度、坏动作别惩罚过度</strong>——只在「A&gt;0 且 r&gt;1.2」或「A&lt;0 且 r&lt;0.8」时，这一项被裁剪、梯度为 0；A&lt;0 且 r&gt;1.2 时仍按未裁剪项计入（见下表第 3 行），所以它并不硬性保证比率留在区间内。</div>
         </div>
-        <div class="step"><div class="step-title">Step 2：每一步省掉了什么、换来了什么</div>
-          <table><tr><th>对比</th><th>无害率差</th><th>算式</th></tr><tr><td>RLHF vs SFT</td><td>+12</td><td>76 − 64 = 12</td></tr><tr><td>RLAIF vs RLHF</td><td>+12</td><td>88 − 76 = 12</td></tr><tr><td>RLAIF vs SFT</td><td>+24</td><td>88 − 64 = 24</td></tr></table>
-          <div class="step-desc">RLAIF 用 AI 反馈替代人工，无害率不降反升 12 个百分点；Constitutional AI 再进一步，把监督压到"一套原则"——<strong>人类只写原则，标注工作全交给 AI。</strong></div>
+        <div class="step"><div class="step-title">Step 2：数字走查——四种情形</div>
+          <table><tr><th>情形</th><th>r</th><th>A</th><th>r·A</th><th>clip(r)·A</th><th>取 min 后</th></tr><tr><td>好动作、跳太大</td><td>1.5</td><td>+1</td><td>+1.5</td><td>+1.2</td><td>+1.2</td></tr><tr><td>正常</td><td>1.1</td><td>+1</td><td>+1.1</td><td>+1.1</td><td>+1.1</td></tr><tr><td>坏动作、跳太大</td><td>1.5</td><td>−1</td><td>−1.5</td><td>−1.2</td><td>−1.5</td></tr><tr><td>坏动作、已收敛</td><td>0.5</td><td>−1</td><td>−0.5</td><td>−0.8</td><td>−0.8</td></tr></table>
+          <div class="step-desc">好动作（A&gt;0）时，比率冲过 1.2 就夹到 1.2（不再多奖励）；坏动作（A&lt;0）时，比率低于 0.8 就夹到 0.8（不再多惩罚）。<strong>clip 只去掉把比率推出 [0.8, 1.2] 的激励；像「坏动作、跳太大」那行，比率已到 1.5 仍按未裁剪项计入，所以它是软约束，不是 20% 的硬上限。</strong></div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 留下什么问题</div><p>有 AI 反馈 + 原则 → 监督从"海量人工标注"降到"一套原则"，无害率还涨到 88%；没有 → 无害率卡在 SFT 的 64%。<strong>下一个问题：这些方法都要训练，能不能连训练都省掉？</strong></p></div>
+      <div class="highlight-box"><div class="label">🎯 留下什么问题</div><p>clip（ε=0.2）让概率比越过 [0.8, 1.2] 后不再获得额外激励，从而把每次更新压在旧策略附近（软约束，非硬上限）。KL + clip 两道约束齐了，RLHF 第三段的机制就完整了。<strong>下一个问题：这套东西在实际工程里为什么又慢又不稳？</strong></p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','43-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','43-4')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-43-4" class="llm-section"><button class="llm-btn" onclick="startChat('43-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="43-4"><div class="chat-toolbar"><button onclick="copyChat('43-4')">📋 复制对话</button><button onclick="clearChat('43-4')">🗑 清空</button><button onclick="stopLLM('43-4')" id="stop-btn-43-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('43-4')" id="regen-btn-43-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="43-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 AI 反馈有疑问？比如"RLAIF 和 Constitutional AI 差在哪？"<br><br>我会用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="43-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('43-4')}" rows="1" placeholder="例如：88% 的无害率是怎么测的？"></textarea><button onclick="sendLLM('43-4')">发送</button></div></div></div>
+      <div id="tab-ai-43-4" class="llm-section"><button class="llm-btn" onclick="startChat('43-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="43-4"><div class="chat-toolbar"><button onclick="copyChat('43-4')">📋 复制对话</button><button onclick="clearChat('43-4')">🗑 清空</button><button onclick="stopLLM('43-4')" id="stop-btn-43-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('43-4')" id="regen-btn-43-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="43-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 clip 有疑问？比如"ε 调大调小会怎样？""clip 和 KL 有什么不同？"<br><br>我会用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="43-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('43-4')}" rows="1" placeholder="例如：ε 从 0.2 调到 0.5，会发生什么？"></textarea><button onclick="sendLLM('43-4')">发送</button></div></div></div>
       <div id="tab-qna-43-4" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('43-4')">🔄 换一批</button></div><div class="qna-list" data-qna="43-4"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 5 ============ -->
   <div class="card" data-card="43-5">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">一定要训练才能对齐吗？有没有只靠"采样 + 挑选"的办法？</div><div class="card-q-hint">提示：想一个最简单的办法——同一个问题让模型答 N 遍，用奖励模型挑分最高的那一条；它改权重了吗？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">机制都齐了，那 RLHF 第三段在实际工程里，为什么又慢又不稳？</div><div class="card-q-hint">提示：想每轮更新要经过几步（采样→打分→算优势→更新）；再想这四步里哪些是"串行等待"、哪些模型同时驻留。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div><strong>Rejection sampling（拒绝采样）</strong>也叫 <strong>best-of-N</strong>：从策略采样 N 条回答，用奖励模型打分、挑最高分的一条（Stiennon et al. 2020 §5.3 的 BoN 实验；Nakano et al. 2021 WebGPT 附录明确写 "Rejection sampling (best-of-n)"）。注意：InstructGPT（Ouyang et al. 2022）没有使用 best-of-N，不能作为出处。它不改权重，把策略推向"奖励倾斜分布" π(y|x) ∝ π_ref(y|x)·exp(r(x,y)/β)。其 KL 上界约为 log N − (N−1)/N（Beirami et al., arXiv:2401.01879 指出这是上界而非等式）。但奖励模型会过优化：代理奖励虚高、真实质量到顶回落（Gao et al., arXiv:2210.10760）。</div>
-      <div class="content-section"><p>上一张卡片把监督降到了 AI + 原则。现在更进一步问：<strong>训练本身能不能也省掉？</strong></p><p>可以把这<strong>类比</strong>成海选：不训练选手，只是让同一个人多报几次名、评委挑表现最好的一次。<strong>best-of-N</strong> 的白话定义：同一个问题让模型采样 N 条回答，用奖励模型挑分最高的那一条——权重一次都不改，纯靠"多采样 + 挑选"就完成对齐。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div>InstructGPT 第三段的超参数（论文附录 C）：KL 系数 <strong>β=0.02</strong>、预训练混合项系数 <strong>γ=27.8</strong>、clip <strong>0.2</strong>、约 <strong>256k episodes</strong>、批大小 <strong>512</strong>。这些数字说明两件事：一是「在线采样」规模巨大（每轮都要用当前策略重新生成回答），二是旋钮多（β、ε、学习率、γ 等互相耦合）。InstructGPT 用固定 β=0.02；另一种做法是自适应 KL 控制器（Ziegler et al. 2019、PPO 论文 §4 的 KL 惩罚变体）设一个 KL 目标值去自动调 β——两者二选一，不是两个并列旋钮。</div>
+      <div class="content-section"><p>前面四张卡片把 RLHF 第三段的机制讲完了。<strong>现在算它的工程代价：慢，而且不稳。</strong></p><p><strong>因为</strong>每轮更新要串行走四步——采样、打分、算优势、更新——每步都依赖前一步；再加上四个模型同时驻留、β/ε/lr/γ 等多个旋钮互相耦合。可以把这<strong>类比</strong>成流水线上一环卡住整条线都停：采样慢，后面三步全等着。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 best-of-N 的 KL 账：挑得越狠，离得越远</div>
-        <div class="step"><div class="step-title">Step 1：N 越大，挑出的越好（示意）</div>
-          <table><tr><th>采样数 N</th><th>做法</th><th>是否训练</th></tr><tr><td>4</td><td>采 4 挑 1</td><td>否</td></tr><tr><td>16</td><td>采 16 挑 1</td><td>否</td></tr><tr><td>64</td><td>采 64 挑 1</td><td>否</td></tr></table>
+        <div class="label">🧮 代价账：一轮更新要走过多少步</div>
+        <div class="step"><div class="step-title">Step 1：PPO 一轮循环的四步</div>
+          <table><tr><th>步骤</th><th>做什么</th><th>开销</th></tr><tr><td>采样</td><td>用当前策略生成回答（rollout）</td><td>在线、串行</td></tr><tr><td>打分</td><td>奖励模型前向 + 参考模型前向，KL 惩罚并入奖励（r − β·log ratio）</td><td>两个模型</td></tr><tr><td>算优势</td><td>critic 前向 + GAE</td><td>一个模型</td></tr><tr><td>更新</td><td>策略按 clip 目标反向传播 + critic 同步更新</td><td>两个训练态</td></tr></table>
+          <div class="step-desc">每一步都依赖前一步，四步串成一条链——<strong>采样慢，整条链就慢</strong>。</div>
         </div>
-        <div class="step"><div class="step-title">Step 2：KL 上界 log N − (N−1)/N</div>
-          <table><tr><th>N</th><th>算式</th><th>KL 上界</th></tr><tr><td>4</td><td>ln 4 − 3/4</td><td>0.64</td></tr><tr><td>16</td><td>ln 16 − 15/16</td><td>1.84</td></tr><tr><td>64</td><td>ln 64 − 63/64</td><td>3.17</td></tr></table>
-          <div class="step-desc">N 每翻 4 倍，KL 上界约涨 1.2~1.3（ln 4 ≈ 1.386）。<strong>代价是：N 越大，被挑中的分布离原策略越远，且奖励模型会过优化</strong>——代理分数虚高、真实质量到顶回落。</div>
+        <div class="step"><div class="step-title">Step 2：规模与旋钮</div>
+          <table><tr><th>项</th><th>数值</th><th>说明</th></tr><tr><td>PPO 总 episodes</td><td>约 256k（每轮 512 条 → 约 500 轮更新）</td><td>InstructGPT 附录 C</td></tr><tr><td>批大小</td><td>512</td><td>InstructGPT 附录 C</td></tr><tr><td>旋钮</td><td>β=0.02、ε=0.2、lr、γ=27.8 等 ≥4 个</td><td>InstructGPT 附录 C；互相耦合</td></tr></table>
+          <div class="step-desc">256k episodes 全部由当前策略在线生成（每轮 512 条、约 500 轮，每轮串行走四步）= 海量在线采样；再加上 β/ε/lr/γ 至少 4 个旋钮互相耦合，一处调错就震荡——<strong>这就是「慢且不稳」的来源。</strong></div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 留下什么问题</div><p>有 best-of-N → 不训练也能对齐，但代价是 KL 随 N 上升、且奖励会过优化；没有 → 只能靠训练。<strong>最后一个问题：训练/不训练、人/自举/AI 裁判，这么多手段到底按什么选？</strong></p></div>
+      <div class="highlight-box"><div class="label">🎯 留下什么问题</div><p>PPO 又慢又不稳的根源：在线采样 + 四模型驻留 + 多旋钮耦合。<strong>下一个问题：这套强化学习，能不能整个换掉？</strong></p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','43-5')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','43-5')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-43-5" class="llm-section"><button class="llm-btn" onclick="startChat('43-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="43-5"><div class="chat-toolbar"><button onclick="copyChat('43-5')">📋 复制对话</button><button onclick="clearChat('43-5')">🗑 清空</button><button onclick="stopLLM('43-5')" id="stop-btn-43-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('43-5')" id="regen-btn-43-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="43-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 best-of-N 有疑问？比如"它和 DPO 到底哪个更好？"<br><br>我会用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="43-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('43-5')}" rows="1" placeholder="例如：N 取多大比较划算？"></textarea><button onclick="sendLLM('43-5')">发送</button></div></div></div>
+      <div id="tab-ai-43-5" class="llm-section"><button class="llm-btn" onclick="startChat('43-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="43-5"><div class="chat-toolbar"><button onclick="copyChat('43-5')">📋 复制对话</button><button onclick="clearChat('43-5')">🗑 清空</button><button onclick="stopLLM('43-5')" id="stop-btn-43-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('43-5')" id="regen-btn-43-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="43-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 PPO 的工程代价有疑问？比如"RLHF 一般要跑多久？""调参为什么这么难？"<br><br>我会用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="43-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('43-5')}" rows="1" placeholder="例如：256k episodes 到底要采多少次回答？"></textarea><button onclick="sendLLM('43-5')">发送</button></div></div></div>
       <div id="tab-qna-43-5" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('43-5')">🔄 换一批</button></div><div class="qna-list" data-qna="43-5"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 6 ============ -->
   <div class="card" data-card="43-6">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">训练/不训练、人/自举/AI 裁判，这么多手段到底按什么选？</div><div class="card-q-hint">提示：回到第 36 课埋下的三问——奖励可验证吗？要不要在线探索？显存够不够？先答这三问。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">四个模型、在线采样、多轮调参——这套强化学习能不能整个换掉？</div><div class="card-q-hint">提示：先写"在 KL 约束下最优的策略"长什么样（它只取决于参考模型和奖励），然后试着反解出奖励——看奖励会不会"消失"。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>选型收口成三个判据（第 36 课预告、本课落地）：<strong>①奖励可验证吗</strong>（有对错→推理强化 RLVR（可验证奖励强化学习）/GRPO；只有偏好→偏好对齐 DPO/GRPO）；<strong>②要不要在线探索</strong>（要→GRPO 等在线 RL；不要→DPO 等离线）；<strong>③显存够不够</strong>（决定驻留几个模型）。再加一个补充维度"<strong>要不要训练</strong>"：能接受训练成本→训练对齐；只想推理时用、模型不能改→best-of-N。</div>
-      <div class="content-section"><p>上一张卡片看到 best-of-N 能免训练。但它和训练类方法是互补而非替代——<strong>现在把全部手段收口成一张表。</strong></p><p>可以把这<strong>类比</strong>成买车：不是越贵越好，看"你跑什么路、要不要越野、预算多少"——三个问题答完，车型自然确定。选型也一样：<strong>三问一答，方法就定</strong>。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>DPO（Direct Preference Optimization）</strong>由 Rafailov et al.（Stanford）提出（arXiv:2305.18290, 2023），论文标题就是结论："你的语言模型其实是个奖励模型"。它借用一个既有结论（原文写「Following prior work … it is straightforward to show」）：KL 约束下的最优策略有<strong>闭式解</strong>；DPO 的贡献是用它做变量替换，把解反解回去，奖励可以写成策略与参考模型的对数比——于是 RLHF 的强化学习阶段被替换成一个普通分类损失。这就是第 44 课要展开的内容。</div>
+      <div class="content-section"><p>上一张卡片看到 PPO 又慢又不稳。<strong>那能不能干脆不要 RL？——DPO 的答案是能，靠一次代数替换。</strong></p><p><strong>因为</strong>加了 KL 约束的最优化问题有闭式解，把这个解反解回去，奖励可以写成策略与参考模型的对数比（<strong>隐式奖励 r = β·ln(π_θ/π_ref)</strong>）——奖励不再需要一个独立网络。可以把这<strong>类比</strong>成换元：解的形式告诉你「奖励 = 策略自己的概率比」，于是不必再造一个奖励网络、也不必在线采样试错，直接在偏好数据上对策略做梯度下降（解里的 Z(x) 算不出来，DPO 并不直接解出最优策略）。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 三判据 + 最终选型表</div>
-        <div class="step"><div class="step-title">Step 1：三个判据</div>
-          <table><tr><th>判据</th><th>回答"是" →</th><th>回答"否" →</th></tr><tr><td>奖励可验证？</td><td>推理强化（RLVR，即可验证奖励强化学习 / GRPO）</td><td>偏好对齐（DPO 等）</td></tr><tr><td>要在线探索？</td><td>GRPO 等在线 RL</td><td>DPO 等离线</td></tr><tr><td>显存够？</td><td>可驻留更多模型</td><td>尽量少驻留模型</td></tr></table>
+        <div class="label">🧮 对比账：把 RL 换成一次分类，省了什么</div>
+        <div class="step"><div class="step-title">Step 1：模型数对比</div>
+          <table><tr><th>方法</th><th>驻留模型</th><th>显存（7B 量级）</th></tr><tr><td>RLHF / PPO</td><td>策略 + 参考 + 奖励 + critic</td><td>252 GB</td></tr><tr><td>DPO</td><td>策略 + 参考</td><td>126 GB</td></tr><tr><td>省下</td><td>奖励 + critic</td><td>126 GB（50%）</td></tr></table>
+          <div class="step-desc">DPO 靠闭式解把奖励模型「藏进」策略里（隐式奖励 r = β·ln(π_θ/π_ref)），于是不再需要独立的奖励模型，也不需要 critic。</div>
         </div>
-        <div class="step"><div class="step-title">Step 2：最终选型表</div>
-          <table><tr><th>场景</th><th>推荐方法</th><th>驻留模型</th></tr><tr><td>只有偏好、要省资源、可离线</td><td>DPO</td><td>2</td></tr><tr><td>只有偏好、要探索、在线</td><td>GRPO + 奖励模型</td><td>2~3（策略 + 奖励模型，保留 KL 再加参考）</td></tr><tr><td>有 0/1 对错、要算对</td><td>RLVR / GRPO</td><td>1</td></tr><tr><td>只推理时用、不能改权重</td><td>best-of-N</td><td>不训练；推理时策略 + 奖励模型 2</td></tr></table>
-          <div class="step-desc">三判据把 8 课压成一张表：<strong>先问"奖励可验证"，再问"要不要探索"，最后问"显存够不够"</strong>——顺序不能乱，因为前两问决定方法大类，第三问只在同大类里做取舍。</div>
+        <div class="step"><div class="step-title">Step 2：换来了什么代价</div>
+          <table><tr><th>维度</th><th>PPO</th><th>DPO</th></tr><tr><td>模型数</td><td>4</td><td>2</td></tr><tr><td>在线采样</td><td>要</td><td>不要（离线）</td></tr><tr><td>训练时拿到对新答案的反馈</td><td>能（在线采样并打分）</td><td>不能（只看固定数据）</td></tr></table>
+          <div class="step-desc">DPO 省了模型，但训练时拿不到对自己新回答的反馈；它仍可能泛化出比数据 chosen 更好的回答（DPO 原文在 Anthropic-HH 上就超过了 chosen 回答），只是没有在线纠错——<strong>这是下一课要展开的权衡。</strong></div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>整张地图压成三句话：<strong>SFT 教格式、后训练教判断</strong>；<strong>信号必须匹配任务</strong>（偏好→比较、对错→0/1）；<strong>选范式看"奖励可验证、要不要探索、显存够不够"</strong>。前沿（DMPO / 自举 / AI 裁判 / best-of-N）都只是在这三个变量上把"某个成本"往前推了一步。<strong>拿到任务，三问一答，方法就定。</strong></p></div>
+      <div class="highlight-box"><div class="label">🎯 留下什么问题</div><p>DPO 把「四模型 + 在线采样」换成「两模型 + 一次分类」，显存从 252 GB 降到 126 GB。代价是失去在线探索。<strong>下一个问题：这个闭式解到底怎么推出来、归一化项 Z(x) 怎么消失？——进入第 44 课。</strong></p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','43-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','43-6')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-43-6" class="llm-section"><button class="llm-btn" onclick="startChat('43-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="43-6"><div class="chat-toolbar"><button onclick="copyChat('43-6')">📋 复制对话</button><button onclick="clearChat('43-6')">🗑 清空</button><button onclick="stopLLM('43-6')" id="stop-btn-43-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('43-6')" id="regen-btn-43-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="43-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对选型有疑问？比如"我的任务没有标准答案，该选哪个？"<br><br>我会用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="43-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('43-6')}" rows="1" placeholder="例如：三判据先问哪一个？"></textarea><button onclick="sendLLM('43-6')">发送</button></div></div></div>
+      <div id="tab-ai-43-6" class="llm-section"><button class="llm-btn" onclick="startChat('43-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="43-6"><div class="chat-toolbar"><button onclick="copyChat('43-6')">📋 复制对话</button><button onclick="clearChat('43-6')">🗑 清空</button><button onclick="stopLLM('43-6')" id="stop-btn-43-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('43-6')" id="regen-btn-43-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="43-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 DPO 有疑问？比如"DPO 是不是完全取代了 PPO？""隐式奖励是什么意思？"<br><br>我会用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="43-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('43-6')}" rows="1" placeholder="例如：DPO 是怎么把奖励模型消掉的？"></textarea><button onclick="sendLLM('43-6')">发送</button></div></div></div>
       <div id="tab-qna-43-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('43-6')">🔄 换一批</button></div><div class="qna-list" data-qna="43-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <div class="footer-nav">
-    <p style="font-size:14px;">第 43 课完成 · 本部分（第七部分 · 后训练范式）到此收口</p>
-    <a href="#" onclick="switchLesson(42);return false;">← 上一课：推理强化</a>
+    <p style="font-size:14px;">第 43 课完成 · 下一课：第 44 课「DPO」</p>
+    <a href="#" onclick="switchLesson(44);return false;">进入第 44 课：DPO →</a>　·　<a href="#" onclick="switchLesson(42);return false;">← 上一课：奖励模型</a>
   </div></div>

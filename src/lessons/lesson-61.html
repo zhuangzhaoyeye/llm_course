@@ -1,0 +1,229 @@
+<div class="main-container">
+
+
+  <div class="lesson-intro">
+    <h2>第 61 课：三层缓存</h2>
+    <p class="subtitle">第 60 课把「上线就崩」拆成容量、延迟分段、SLO 三笔账。这一课回到账单：<strong>同一段系统提示，凭什么每次都要重新付钱？</strong> 三层缓存的作用面完全不同——<strong>引擎内前缀缓存省 prefill 时间、API 提示缓存省钱、应用层语义缓存省整次调用但要担风险</strong>，而且要算清每种的回本点。</p>
+
+    <div class="lesson-goal">
+      <div class="goal-label">🎯 学完这 6 步你将能够：</div>
+      <div class="goal-text">① 区分引擎内前缀缓存、API 提示缓存、应用层语义缓存三者的作用面<br>② 用「写入倍率 + 命中折价」算出 5 分钟 / 1 小时缓存的回本次数<br>③ 说清语义缓存的阈值怎么在命中率与错配率之间取舍</div>
+    </div>
+
+    <div class="roadmap">
+      <div class="roadmap-title">🗺 本节推理链（6 步：重复的输入 → 先分清哪层 → 换成钱 → 算回本 → 换措辞怎么办 → 三层排序）</div>
+      <div class="roadmap-flow">
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">同一段前缀每次都要重算，先要分清「哪些 token 真的没变」以及「省的是计算还是账单」——这是 cache 的第一层判断。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">所以要把两层账分开：引擎内前缀缓存只动 prefill 时间，token 计费要靠 API 提示缓存。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">可计费缓存有首写溢价（1.25× / 2×），因此必须按 token 把 <b class="rn-key">回本点</b> 算出来：几次调用之后才开始省，TTL 又该给多长。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">算完回本才知道它成立的前提是「前缀稳定」：把动态内容拼进系统提示，那个 token 之后整段失效，所以要固定拼接顺序。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">所以固定前缀还不够：仍有一类重复没消掉——问题不同、答案相同，只能靠语义缓存（semantic cache）的相似度阈值。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">于是三层要按代价与风险排序：语义缓存 → API 提示缓存（cache）→ 引擎内前缀缓存，作用面不同、不能互相替代。</span></div>
+      </div>
+    </div>
+
+    <div class="meta-tags"><span class="meta-tag">前缀缓存</span><span class="meta-tag">提示缓存</span><span class="meta-tag">语义缓存</span><span class="meta-tag">回本点</span><span class="meta-tag">TTL</span><span class="meta-tag">相似度阈值</span></div>
+  </div>
+
+  <!-- ============ CARD 1 ============ -->
+  <div class="card" data-card="61-1">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">同一段一万 token 的系统提示，每次请求都要重新算一遍吗？</div><div class="card-q-hint">提示：想哪些 token 在新请求里其实没变，以及「没变」要多严格才算数。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>前缀缓存</strong>（prefix caching）指复用「前缀完全相同」那一段的 KV，跳过重复计算。第 18 课讲的是<strong>引擎内</strong>的实现（PagedAttention（分页管理的 KV 显存）的页级复用），这一课只算账、不重讲机制。vLLM（一个开源推理引擎，第 18 课讲过）的文档口径：Automatic Prefix Caching 会缓存已有请求的 KV，新请求若与某个已有请求<strong>共享相同前缀</strong>，就直接复用、跳过共享部分的计算。关键词是「相同」——逐 token 相同。</div>
+      <div class="content-section"><p>第 60 课算完延迟与容量；这一课回到账单，先看一段永远不变的前缀。</p><p><strong>因为</strong>prefill 要对每个输入 token 都做一遍注意力，前缀如果一字未改，它的 K/V 也不会变，复用就不必重算。<strong>就像</strong>每天点同一份套餐：厨房已经把料备好了，不必从洗菜开始。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第一笔账：前缀占了输入的多少</div>
+        <div class="step"><div class="step-title">Step 1：一次请求的真实构成</div>
+          <table><tr><th>部分</th><th>token</th><th>占比</th></tr><tr><td>系统提示（不变）</td><td>10,000</td><td><strong>98.0%</strong></td></tr><tr><td>用户问题</td><td>200</td><td>2.0%</td></tr><tr><td>合计输入</td><td>10,200</td><td>100%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：10,000÷10,200 ≈ 98.0%。输入里绝大多数是那段永远不变的提示。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：复用与不复用，差多少计算量</div>
+          <table><tr><th>情况</th><th>要 prefill 的 token</th><th>相对</th></tr><tr><td>不复用前缀</td><td>10,200</td><td>100%</td></tr><tr><td>复用前缀</td><td>200</td><td><strong>1.96%</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：200÷10,200 ≈ 1.96%。prefill 的计算量几乎全在前缀上。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：换算成 TTFT 差多少（时间值为示意）</div>
+          <table><tr><th>项</th><th>不复用</th><th>复用</th></tr><tr><td>prefill（按 5,000 token/s 示意）</td><td>2.04 s</td><td>0.04 s</td></tr><tr><td>排队等固定开销（示意）</td><td>0.20 s</td><td>0.20 s</td></tr><tr><td>TTFT</td><td><strong>2.24 s</strong></td><td>0.24 s</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术（示意，不是实测）：10,200÷5,000 ≈ 2.04；200÷5,000 = 0.04。真实值取决于硬件、batch 与引擎实现。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：什么情况下前缀会「不相同」</div>
+          <table><tr><th>改动</th><th>前缀是否命中</th></tr><tr><td>改一个字、换标点</td><td>否</td></tr><tr><td>把两段调换顺序</td><td>否</td></tr><tr><td>插入当前时间戳</td><td>否（每秒都不同）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：前缀是逐 token 比对的字节序列，任何位置变一个 token，从那里往后都不再共享。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有前缀缓存 → 98% 的输入不必重算，TTFT 从 2.24 秒降到 0.24 秒（示意）；没有 → 每个请求都为同一段系统提示付一次 prefill，并发一高就把 GPU 花在重复劳动上。但注意：这一层省的是<strong>时间</strong>，账单上未必体现——下一张就讲为什么。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','61-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','61-1')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-61-1" class="llm-section"><button class="llm-btn" onclick="startChat('61-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="61-1"><div class="chat-toolbar"><button onclick="copyChat('61-1')">📋 复制对话</button><button onclick="clearChat('61-1')">🗑 清空</button><button onclick="stopLLM('61-1')" id="stop-btn-61-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('61-1')" id="regenerate-btn-61-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="61-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「前缀缓存」有疑问？比如「什么算同一个前缀」「为什么省了计算却没省钱」？<br><br>告诉我系统提示有多长、一天调多少次，我帮你算。</div></div><div class="chat-input-row"><textarea data-input="61-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('61-1')}" rows="1" placeholder="例如：一万 token 的系统提示，缓存能省多少？"></textarea><button onclick="sendLLM('61-1')">发送</button></div></div></div>
+      <div id="tab-qna-61-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('61-1')">🔄 换一批</button></div><div class="qna-list" data-qna="61-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 2 ============ -->
+  <div class="card" data-card="61-2">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">缓存到底省的是时间还是钱？两者能换算吗？</div><div class="card-q-hint">提示：先把一次请求的钱写成「token 数 × 单价」，再看缓存改动的是哪一项。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>计费缓存是另一层：<strong>API 提示缓存</strong>（prompt caching）。Anthropic 官方价目表（查询日期 2026-12-14）写明倍率：<strong>5 分钟缓存写入 = 1.25 × 基础输入价</strong>、<strong>1 小时写入 = 2 ×</strong>、通用说明称<strong>命中读取 = 0.1 ×</strong>。但同一页的模型价目表里，Claude Sonnet 5.5 的输入是 $2 / 百万 token、5 分钟写入 $2.50 / 百万、1 小时写入 $4 / 百万、<strong>命中 $0.10 / 百万（= 0.05 倍，不是 0.1 倍）</strong>。本课一律以价目表的绝对单价为准——「通用说明」和「逐模型单价」冲突时，账单按后者算。</div>
+      <div class="content-section"><p>上一张说前缀缓存省的是 prefill 时间；这一张把同一段前缀换成钱来算。</p><p><strong>因为</strong>时间省了不等于账单省了——计费按「写入倍率」和「命中折价」算，两条曲线的形状完全不同。<strong>就像</strong>买了张年卡：办卡当天比单次贵，之后每次才便宜。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第二笔账：一万 token 前缀的三种价格</div>
+        <div class="step"><div class="step-title">Step 1：不缓存，每次多少钱</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>token 数</td><td>—</td><td>10,000</td></tr><tr><td>单价（Sonnet 5.5 输入）</td><td>—</td><td>$2 / 百万</td></tr><tr><td>单次成本</td><td>10,000 ÷ 1,000,000 × 2</td><td><strong>$0.020</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：10,000÷1,000,000×2 = 0.02。这是每次请求为同一段前缀重复支付的钱。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：写入一次，单价乘倍率</div>
+          <table><tr><th>操作</th><th>倍率</th><th>单价</th><th>一万 token</th></tr><tr><td>5 分钟写入</td><td>1.25 ×</td><td>$2.50 / 百万</td><td><strong>$0.025</strong></td></tr><tr><td>1 小时写入</td><td>2 ×</td><td>$4 / 百万</td><td>$0.040</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：2×1.25 = 2.5；10,000÷1,000,000×2.5 = 0.025。写入比不缓存更贵。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：命中之后，每次只付 5%</div>
+          <table><tr><th>操作</th><th>单价</th><th>一万 token</th><th>相对不缓存</th></tr><tr><td>命中读取</td><td>$0.10 / 百万</td><td><strong>$0.001</strong></td><td>5%</td></tr><tr><td>不缓存</td><td>$2 / 百万</td><td>$0.020</td><td>100%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：10,000÷1,000,000×0.1 = 0.001；0.001÷0.02 = 5%。命中一次省 95%（按价目表单价的 0.05 倍算，不是通用说明里的 0.1 倍）。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：十次调用，两条成本线</div>
+          <table><tr><th>方案</th><th>算式</th><th>总成本</th><th>省</th></tr><tr><td>不缓存</td><td>10 × 0.020</td><td>$0.200</td><td>—</td></tr><tr><td>5 分钟缓存</td><td>0.025 + 9 × 0.001</td><td><strong>$0.034</strong></td><td>83.0%</td></tr><tr><td>1 小时缓存</td><td>0.040 + 9 × 0.001</td><td>$0.049</td><td>75.5%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.025+0.009 = 0.034；0.034÷0.2 = 17.0% → 省 83.0%；0.040+0.009 = 0.049 → 省 75.5%。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有时间账 ≠ 有账单。5 分钟缓存把 10 次调用从 $0.200 降到 $0.034；但首写贵 25%，所以<strong>第一次调用反而更贵</strong>。只在高频复用同一段前缀时才划算——回本点要单独算，下一张就是这笔账。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','61-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','61-2')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-61-2" class="llm-section"><button class="llm-btn" onclick="startChat('61-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="61-2"><div class="chat-toolbar"><button onclick="copyChat('61-2')">📋 复制对话</button><button onclick="clearChat('61-2')">🗑 清空</button><button onclick="stopLLM('61-2')" id="stop-btn-61-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('61-2')" id="regenerate-btn-61-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="61-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「写入 1.25 倍、命中 0.1 倍」有疑问？比如「为什么首写更贵」「十次调用省多少」？<br><br>告诉我前缀 token 数与调用次数，我帮你算两条成本线。</div></div><div class="chat-input-row"><textarea data-input="61-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('61-2')}" rows="1" placeholder="例如：一万 token 前缀，一天调 10 次，省多少？"></textarea><button onclick="sendLLM('61-2')">发送</button></div></div></div>
+      <div id="tab-qna-61-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('61-2')">🔄 换一批</button></div><div class="qna-list" data-qna="61-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 3 ============ -->
+  <div class="card" data-card="61-3">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">缓存写下去，要读几次才不亏？</div><div class="card-q-hint">提示：把「首写更贵、之后更便宜」列成两条线，找它们的交点。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>回本点</strong>（break-even）指「缓存总成本 ≤ 不缓存总成本」的最少调用次数。<strong>回本点</strong>（break-even）指「缓存总成本 ≤ 不缓存总成本」的最少调用次数。<strong>TTL</strong>（time to live，缓存存活时间）决定写入后能命中多久：5 分钟或 1 小时。把不缓存的单次成本记作 1，则 5 分钟写 = 1.25、1 小时写 = 2、每次命中 = 0.05（按 Sonnet 5.5 价目表的 $0.10 ÷ $2，查询日期 2026-12-14）。这个算式决定 TTL 该给 5 分钟还是 1 小时——不是越长越好。</div>
+      <div class="content-section"><p>上一张算出十次调用能省 78.5%，但没说「几次才开始省」；这一张就找那个交点。</p><p><strong>因为</strong>首写要付 1.25 倍或 2 倍，前几次调用其实在还这笔账；只有调用次数越过交点，缓存才开始赚。<strong>就像</strong>健身年卡：去得够多次才比单次票便宜，只去一次一定亏。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第三笔账：回本点在哪一次</div>
+        <div class="step"><div class="step-title">Step 1：把两条成本线写出来</div>
+          <table><tr><th>方案</th><th>n 次调用的总成本</th></tr><tr><td>不缓存</td><td>n</td></tr><tr><td>5 分钟缓存</td><td>1.25 + 0.05 × (n − 1)</td></tr><tr><td>1 小时缓存</td><td>2 + 0.05 × (n − 1)</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">第 1 次是写入，之后 n−1 次是命中——这是回本算式的全部结构。n 按调用次数计，成本按每万 token 的倍率价折算。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：5 分钟缓存，第 2 次就回本</div>
+          <table><tr><th>n</th><th>不缓存</th><th>5 分钟缓存</th><th>结论</th></tr><tr><td>1</td><td>1.00</td><td>1.25</td><td>亏 0.25</td></tr><tr><td>2</td><td>2.00</td><td><strong>1.30</strong></td><td>省 0.70</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：n=2 时 1.25+0.05 = 1.30 &lt; 2。解不等式 1.25+0.05(n−1) &lt; n → 1.20 &lt; 0.95n → n &gt; 1.26，最小整数 2。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：1 小时缓存，要 3 次才回本</div>
+          <table><tr><th>n</th><th>不缓存</th><th>1 小时缓存</th><th>结论</th></tr><tr><td>2</td><td>2.00</td><td>2.05</td><td>亏 0.05</td></tr><tr><td>3</td><td>3.00</td><td><strong>2.10</strong></td><td>省 0.90</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：n=2 时 2+0.05 = 2.05 &gt; 2；解 2+0.05(n−1) &lt; n → 1.95 &lt; 0.95n → n &gt; 2.05，最小整数 3。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：不同调用次数的总账</div>
+          <table><tr><th>调用次数 n</th><th>不缓存</th><th>5 分钟</th><th>1 小时</th></tr><tr><td>1</td><td>1.00</td><td>1.25</td><td>2.00</td></tr><tr><td>3</td><td>3.00</td><td>1.35</td><td>2.10</td></tr><tr><td>5</td><td>5.00</td><td>1.45</td><td>2.20</td></tr><tr><td>10</td><td>10.00</td><td><strong>1.70</strong></td><td>2.45</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：5 分钟 = 1.20+0.05n；1 小时 = 1.95+0.05n。n=10 时分别是 1.70 与 2.45，对应不缓存的 10。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有回本算式 → 5 分钟缓存 2 次就回本，1 小时要 3 次；只在一次任务里用一次的前缀，写缓存是纯亏（1.25 vs 1）。所以「TTL 越长越好」是错的：1 小时写入 2 倍，只有确实会在 1 小时内反复命中时才值得。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','61-3')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','61-3')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-61-3" class="llm-section"><button class="llm-btn" onclick="startChat('61-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="61-3"><div class="chat-toolbar"><button onclick="copyChat('61-3')">📋 复制对话</button><button onclick="clearChat('61-3')">🗑 清空</button><button onclick="stopLLM('61-3')" id="stop-btn-61-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('61-3')" id="regenerate-btn-61-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="61-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「几次回本」有疑问？比如「为什么 1 小时要 3 次」「n 次总成本怎么算」？<br><br>给我调用次数和 TTL，我帮你算交点。</div></div><div class="chat-input-row"><textarea data-input="61-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('61-3')}" rows="1" placeholder="例如：一天调 3 次，该用 5 分钟还是 1 小时？"></textarea><button onclick="sendLLM('61-3')">发送</button></div></div></div>
+      <div id="tab-qna-61-3" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('61-3')">🔄 换一批</button></div><div class="qna-list" data-qna="61-3"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 4 ============ -->
+  <div class="card" data-card="61-4">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">用户换个说法问同一件事，前缀缓存还命中吗？</div><div class="card-q-hint">提示：想「逐 token 相同」这个条件有多硬：换一个字、换语序算不算。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>前缀缓存只认「从第一个 token 开始逐字相同」的那一段。系统提示在前、用户问题在后，换说法只动后面，前面的前缀照样复用——真正让它失效的，是把动态内容（用户名、时间戳、订单号）拼进前缀。而「问题不同、答案相同」这类重复它管不了，那是<strong>语义缓存</strong>（semantic cache）的地盘：把 query 用 <strong>embedding</strong>（文本转向量）编码，相似度超过阈值就复用旧答案。</div>
+      <div class="content-section"><p>上一张算完回本；这一张看这个账在什么条件下才成立。</p><p><strong>因为</strong>回本算式假设每次都能命中，而能否命中取决于「变的是哪一段」。<strong>就像</strong>复印一本书：改最后一页，前面 99 页照样能印。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第四笔账：变的是哪一段</div>
+        <div class="step"><div class="step-title">Step 1：三种说法，只有末尾在变</div>
+          <table><tr><th>部分</th><th>token</th><th>是否变</th><th>能否复用</th></tr><tr><td>系统提示</td><td>10,000</td><td>否</td><td>是</td></tr><tr><td>用户问题</td><td>200</td><td>是</td><td>否</td></tr><tr><td>合计</td><td>10,200</td><td>—</td><td><strong>98.0%</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：10,000÷10,200 ≈ 98.0%。三种说法都在改最后 200 个 token，前缀段 3/3 命中。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：什么把前缀打穿</div>
+          <table><tr><th>做法</th><th>可复用比例</th></tr><tr><td>静态系统提示 + 动态问题</td><td>98.0%</td></tr><tr><td>把用户名拼进系统提示</td><td><strong>0%</strong></td></tr><tr><td>把当前时间戳放在开头</td><td>0%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">前缀是逐 token 比对的字节序列：开头一变，后面全部不再共享。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：工程规则——稳定在前、动态在后</div>
+          <table><tr><th>拼接顺序</th><th>复用比例（示意）</th></tr><tr><td>系统提示 → 历史 → 问题</td><td><strong>98.0%</strong></td></tr><tr><td>问题 → 系统提示</td><td>0%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">同一批内容换个顺序，复用比例从 98% 掉到 0——这是一条不花钱的性能优化。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：前缀管不了的那类重复</div>
+          <table><tr><th>重复形态</th><th>谁能消掉</th></tr><tr><td>同一段前缀</td><td>前缀缓存</td></tr><tr><td>同一个问题换 10 种问法</td><td>语义缓存（阈值 0.85 示意）</td></tr><tr><td>问题不同、答案相同</td><td>语义缓存</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">语义缓存按向量余弦相似度比，允许「不完全相同」；代价是相似 ≠ 等价，下一张专门算这个错配。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有前缀缓存 → 换问法仍能省 98% 的 prefill，前提是动态内容放在后面；没有这条规则 → 把时间戳拼进系统提示，复用比例从 98% 直接掉到 0。「换措辞的重复」根本不在前缀缓存的能力范围内——那是语义缓存的地盘，也是下一张要算的风险。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','61-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','61-4')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-61-4" class="llm-section"><button class="llm-btn" onclick="startChat('61-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="61-4"><div class="chat-toolbar"><button onclick="copyChat('61-4')">📋 复制对话</button><button onclick="clearChat('61-4')">🗑 清空</button><button onclick="stopLLM('61-4')" id="stop-btn-61-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('61-4')" id="regenerate-btn-61-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="61-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「换措辞还能不能命中」有疑问？比如「语义缓存怎么判」「相似为什么不等价」？<br><br>告诉我你的 query 分布，我帮你判断该上哪一层。</div></div><div class="chat-input-row"><textarea data-input="61-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('61-4')}" rows="1" placeholder="例如：用户总换措辞问退货，该上语义缓存吗？"></textarea><button onclick="sendLLM('61-4')">发送</button></div></div></div>
+      <div id="tab-qna-61-4" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('61-4')">🔄 换一批</button></div><div class="qna-list" data-qna="61-4"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 5 ============ -->
+  <div class="card" data-card="61-5">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">语义缓存的阈值调低一点，能多省多少、又会多错多少？</div><div class="card-q-hint">提示：想阈值往下调时，「命中」和「错配」是不是同时往上涨。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>阈值是经验值，不是定律。GPT Semantic Cache（arXiv:2411.05276）在 0.6–0.9 之间逐档扫描，把 <strong>0.8</strong> 选为经验最优点：再低命中率虽涨，无关匹配会增多、准确率下降；再高命中率明显掉、成本回升。更关键的是 vCache（arXiv:2502.03771，ICLR 2026）指出的问题：<strong>静态阈值不提供任何正确性保证，实际误差率可能超出预期</strong>——所以阈值必须配一个可观测的错配率。典型错配长这样：「退货政策」与「换货政策」向量极近，答案却是两套规则。</div>
+      <div class="content-section"><p>上一张说「相似 ≠ 等价」；这一张把这个风险换成可数的数字。</p><p><strong>因为</strong>阈值下调会让更多 query 被判为「命中」，其中既包含真重复，也包含只是字面相近的新问题——命中率与错配率是一起涨的。<strong>就像</strong>门禁把「熟人」的判定标准放宽：进得快了，混进来的也多了。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第五笔账：阈值往下调，两笔账一起涨</div>
+        <div class="step"><div class="step-title">Step 1：四档阈值的命中与错配（示意值）</div>
+          <table><tr><th>阈值</th><th>命中率</th><th>错配率</th></tr><tr><td>0.95</td><td>12%</td><td><strong>1%</strong></td></tr><tr><td>0.90</td><td>22%</td><td>2%</td></tr><tr><td>0.85</td><td>35%</td><td>5%</td></tr><tr><td>0.80</td><td>48%</td><td>9%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">示意值（非实测）：用来说明两个比例同向变化的形状。真实数字必须在你自己的 query 分布上测。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：日请求 10,000 时，错配是多少次</div>
+          <table><tr><th>阈值</th><th>算式</th><th>错答次数/天</th></tr><tr><td>0.95</td><td>10,000 × 1%</td><td>100</td></tr><tr><td>0.85</td><td>10,000 × 5%</td><td><strong>500</strong></td></tr><tr><td>0.80</td><td>10,000 × 9%</td><td>900</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：10,000×0.01 = 100；×0.05 = 500；×0.09 = 900。阈值从 0.95 调到 0.80，错答多 8 倍。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：命中省下的钱</div>
+          <table><tr><th>阈值</th><th>命中次数/天</th><th>每次成本</th><th>省/天</th></tr><tr><td>0.95</td><td>1,200</td><td>$0.020</td><td>$24</td></tr><tr><td>0.85</td><td>3,500</td><td>$0.020</td><td><strong>$70</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：10,000×12% = 1,200，×0.02 = 24；10,000×35% = 3,500，×0.02 = 70。这里算的是「省掉整次调用」，输入输出都不再付——与第 2 卡那种只省输入的前缀缓存不是一回事。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：把错答摊成单价</div>
+          <table><tr><th>阈值</th><th>多省</th><th>多错</th><th>每次错答的代价</th></tr><tr><td>0.95</td><td>—</td><td>100 次</td><td>—</td></tr><tr><td>0.85</td><td>+$46</td><td>+400 次</td><td><strong>$0.115</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：70−24 = 46；500−100 = 400；46÷400 = 0.115。也就是「只要一次错答的损失低于 11.5 美分，降到 0.85 才划算」。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有阈值算式 → 0.85 比 0.95 每天多省 $46，但多 400 次错答，等于每次错答 11.5 美分；没有 → 只盯命中率，把错配当免费。而且 vCache 提醒：静态阈值没有正确性保证，必须把错配率做成可观测指标（第 64 课）。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','61-5')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','61-5')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-61-5" class="llm-section"><button class="llm-btn" onclick="startChat('61-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="61-5"><div class="chat-toolbar"><button onclick="copyChat('61-5')">📋 复制对话</button><button onclick="clearChat('61-5')">🗑 清空</button><button onclick="stopLLM('61-5')" id="stop-btn-61-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('61-5')" id="regenerate-btn-61-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="61-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「阈值怎么定」有疑问？比如「0.85 到底错多少」「怎么折算成钱」？<br><br>告诉我请求量和每次成本，我帮你算两档阈值的差。</div></div><div class="chat-input-row"><textarea data-input="61-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('61-5')}" rows="1" placeholder="例如：一天一万次请求，阈值该定多少？"></textarea><button onclick="sendLLM('61-5')">发送</button></div></div></div>
+      <div id="tab-qna-61-5" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('61-5')">🔄 换一批</button></div><div class="qna-list" data-qna="61-5"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 6 ============ -->
+  <div class="card" data-card="61-6">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">三层缓存叠在一起，请求该按什么顺序穿过它们？</div><div class="card-q-hint">提示：想每一层的代价与风险——谁最便宜、谁最危险。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>三层缓存的作用面不同：<strong>应用层语义缓存</strong>（省掉整次模型调用，风险最高）、<strong>API 提示缓存</strong>（prompt cache，按写入/命中华倍率省钱，要求前缀逐字相同）、<strong>引擎内前缀缓存</strong>（省 prefill 计算，同一实例内有效）。第 18 课讲了第三层的机制，本课讲三层的账与顺序。</div>
+      <div class="content-section"><p>上一张算完阈值取舍；这一张把三层排成一条路径。</p><p><strong>因为</strong>三层的代价与风险差得很远：越靠应用层省得越多、也越容易错；越靠引擎层越安全、但只省计算不省钱。<strong>就像</strong>取包裹：先看门口自提柜（语义）、再去驿站（提示缓存）、最后才让快递员送一趟（引擎没命中时现算）。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第六笔账：一个请求穿过三层的成本</div>
+        <div class="step"><div class="step-title">Step 1：三层各自省什么、险在哪</div>
+          <table><tr><th>层</th><th>省什么</th><th>风险</th></tr><tr><td>语义缓存</td><td>整次调用（输入 + 输出）</td><td>相似≠等价，会答错</td></tr><tr><td>API 提示缓存</td><td>输入部分（0.1 倍）</td><td>前缀必须逐字相同</td></tr><tr><td>引擎内前缀缓存</td><td>prefill 计算</td><td>仅同实例、同前缀</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：三者作用面不重叠，任何一层都不能替代另一层。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：顺序：先便宜且省得多的，但要配闸</div>
+          <table><tr><th>顺序</th><th>命中条件</th><th>命中后成本</th></tr><tr><td>1 语义缓存</td><td>相似度 ≥ 阈值</td><td>$0（整次调用省掉，但要担错配）</td></tr><tr><td>2 API 提示缓存</td><td>前缀逐字相同</td><td>输入 $0.001 / 万 token（输出照付）</td></tr><tr><td>3 引擎内前缀缓存</td><td>同实例同前缀</td><td>省 prefill，按原价计费</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">越往前越省钱、越危险，所以第一层必须配阈值与错配监控。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：三种命中路径的账单</div>
+          <table><tr><th>路径</th><th>输入成本</th><th>输出成本</th></tr><tr><td>语义命中</td><td>$0</td><td>$0（整次省掉）</td></tr><tr><td>提示缓存命中</td><td>$0.001</td><td>照付</td></tr><tr><td>都没命中</td><td>$0.020</td><td>照付</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术（一万 token 前缀）：0.001 是不缓存 0.020 的 5%。注意提示缓存只省输入、不省输出；语义缓存才整次省掉。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：组合后的日账单（示意）</div>
+          <table><tr><th>方案</th><th>日输入成本</th><th>相对</th></tr><tr><td>都不用</td><td>$200</td><td>100%</td></tr><tr><td>只开两层前缀</td><td>$34</td><td>17%</td></tr><tr><td>再加语义缓存（35% 命中）</td><td><strong>$22</strong></td><td>11%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术（本卡起统一按「前缀一万 token、每次输入 $0.020」的口径估算，与第 2 卡对齐）：10,000 次 × $0.020 = $200；每次 0.034÷10 = 0.0034，10,000 次 = $34；语义再吃掉 35% → 34×0.65 ≈ 22。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有顺序 → 语义（整次省掉、要闸）→ API 提示缓存（省输入、要前缀稳定）→ 引擎内（省 prefill、同实例）；没有 → 以为「上了缓存」就完事，实际三层各管一段，缺一层就有一类重复没被消掉。下一课换问题：既然有些请求本来就不必用最强模型，钱还能不能再省？</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','61-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','61-6')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-61-6" class="llm-section"><button class="llm-btn" onclick="startChat('61-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="61-6"><div class="chat-toolbar"><button onclick="copyChat('61-6')">📋 复制对话</button><button onclick="clearChat('61-6')">🗑 清空</button><button onclick="stopLLM('61-6')" id="stop-btn-61-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('61-6')" id="regenerate-btn-61-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="61-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「三层顺序」有疑问？比如「能不能只上一二层」「语义缓存该放哪」？<br><br>告诉我你的请求构成，我帮你排顺序。</div></div><div class="chat-input-row"><textarea data-input="61-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('61-6')}" rows="1" placeholder="例如：系统提示很长、用户爱换措辞，怎么组合？"></textarea><button onclick="sendLLM('61-6')">发送</button></div></div></div>
+      <div id="tab-qna-61-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('61-6')">🔄 换一批</button></div><div class="qna-list" data-qna="61-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <div class="footer-nav">
+    <p style="font-size:14px;">第 61 课完成 · 第十部分「生产系统与产品化」第二课</p>
+    <a href="#" onclick="switchLesson(60);return false;">← 上一课：服务层与容量估算</a>
+    <a href="#" onclick="switchLesson(62);return false;">下一课：路由与网关 →</a>
+  </div></div>

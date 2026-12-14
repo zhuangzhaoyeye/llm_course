@@ -2,228 +2,203 @@
 
 
   <div class="lesson-intro">
-    <h2>第 52 课：长上下文为什么难</h2>
-    <p class="subtitle">把上下文从 8K 撑到 128K，不是改个配置数字。这一课讲清两件事：<strong>位置编码会外推失败</strong>，以及<strong>「声称的长度」与「真能用的长度」是两回事</strong>。最后给出一套量「有效上下文」的方法。</p>
+    <h2>第 52 课：标准生态</h2>
+    <p class="subtitle">第 23 课讲 MCP（连）、第 51 课讲 Agent Skills（会），这一课把这两条线接到同一张地图上，并补上最后一块——<strong>agent 之间怎么互相发现、互相委托</strong>（A2A 的「通」）。主线是<strong>这些能力怎么跨工具、跨平台「即插即用」</strong>：先从「多个 agent 各自为政、能力互相看不见」讲起，引出三个正交标准各管一维，再钻进 A2A 的 AgentCard「数字名片」看能力发现怎么落地，最后收口——<strong>标准不是越多越好，简单任务该直接写代码</strong>。</p>
 
     <div class="lesson-goal">
       <div class="goal-label">🎯 学完这 6 步你将能够：</div>
-      <div class="goal-text">① 说清 RoPE（旋转位置编码）为什么在超出训练长度后会崩<br>② 对比 PI / NTK / YaRN 三类扩窗方法的代价<br>③ 用 NIAH 与 RULER 的读数判断「有效上下文」，而不是看配置数字</div>
+      <div class="goal-text">① 说清三个开放标准的正交地图：MCP 管「连」（工具/数据）、Agent Skills 管「会」（程序性知识）、A2A 管「通」（agent 间能力发现与委托）<br>② 讲清 A2A 的 AgentCard「数字名片」怎么让 agent 互相发现（`/.well-known/agent-card.json` + 3 种发现方式 + 3 种绑定）<br>③ 用「组合 vs 单标准」「标准 vs 直接代码」两笔账学会选型：简单任务别硬上三标准</div>
     </div>
 
     <div class="roadmap">
-      <div class="roadmap-title">🗺 本节推理链（6 步：位置没见过 → 外推怎么坏 → 三类扩窗 → 标称≠有效 → 中间被忽略 → 怎么量有效长度）</div>
+      <div class="roadmap-title">🗺 本节推理链（6 步逻辑递进：从「互通为什么需要」到「选型收口」）</div>
       <div class="roadmap-flow">
-        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">要让模型读 128K，若不做插值或缩放、直接外推，<b class="rn-key">RoPE</b>（旋转位置编码）就得表示 0 到 131,071 的位置；可 8K 训练只见过 0 到 8,191，所以直接外推通常会坏。</span></div>
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">多个 agent 各自为政，能力互相看不见，重复造轮子；要让它们「即插即用」，<strong>所以</strong>需要一套<b class="rn-key">互通标准</b>，而不是 N 个点对点连接器。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">坏在未见过的位置让困惑度上升，因此 Position Interpolation 把 131,072 个 <b class="rn-key">token</b> 的位置线性压回 8,192 范围（÷16）。</span></div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">既然「<b>互通标准</b>」要覆盖的不只一件事，<strong>所以</strong>要分层看——三个标准各管一维：<b class="rn-key">MCP 连 / Skills 会 / A2A 通</b>（正交不重叠）。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">PI 之外还有 NTK 与 YaRN，于是要比较代价：YaRN 比此前方法省 10× <b class="rn-key">tokens</b>、2.5× 训练步，PI 约 1,000 步。</span></div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">既然「<b>MCP 连 / Skills 会 / A2A 通</b>」里，前两者前面课已讲、唯独「通」还缺细节，<strong>所以</strong>钻进 A2A 看 agent 怎么互相发现——<b class="rn-key">AgentCard 数字名片</b>。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">可标称 128K 不等于能用 128K，所以要看 RULER 在多长 <b class="rn-key">token</b> 上仍达标：声称 ≥32K 的模型里只有一半在 32K 通过。</span></div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">既然「<b>AgentCard 数字名片</b>」讲清了 A2A，三个标准就各管一维；但每多接一个都多一份实现与运维成本，<strong>所以</strong>接下来要回答「用几个」——<b class="rn-key">组合 vs 单标准</b>，按任务大小选。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">RULER 之外，Lost in the Middle 说明中间信息会被 <b class="rn-key">attention</b> 忽略，因此信息放哪也决定效果。</span></div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">既然「<b>组合 vs 单标准</b>」暗示标准有成本，<strong>所以</strong>要划清底线——<b class="rn-key">标准 vs 直接代码</b>：简单任务引入三标准（MCP/Skills/A2A）是负担。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">所以有效上下文要同时满足长度与位置：把「达标的最长 <b class="rn-key">token</b> 输入」写成结论（如标称 128K、假设实测 32K），而不是配置里的数字。</span></div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">既然「<b>标准 vs 直接代码</b>」划清了边界，<strong>所以</strong>收口——三个标准是「即插即用」的地基；下一步看四家 harness 各自怎么落地这些标准（<b class="rn-key">引第 53 课</b>）。</span></div>
       </div>
     </div>
 
-    <div class="meta-tags"><span class="meta-tag">位置外推</span><span class="meta-tag">RoPE（旋转位置编码）</span><span class="meta-tag">YaRN</span><span class="meta-tag">有效上下文</span><span class="meta-tag">RULER</span><span class="meta-tag">Lost in the Middle</span></div>
+    <div class="meta-tags"><span class="meta-tag">A2A</span><span class="meta-tag">AgentCard</span><span class="meta-tag">MCP</span><span class="meta-tag">Agent Skills</span><span class="meta-tag">标准生态</span><span class="meta-tag">互通</span></div>
   </div>
 
   <!-- ============ CARD 1 ============ -->
   <div class="card" data-card="52-1">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">把上下文从 8K 改到 128K，为什么不是改个配置数字就行？模型内部到底是哪一层先撑不住？</div><div class="card-q-hint">提示：回想第 3 课的 RoPE——位置是靠旋转角度编码的；训练时只见过 0 到 8,191 这些位置吗？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">一个团队里有好几个 agent，各管一摊、各有各的工具，可它们互相看不到对方会什么。要让它们互相用上对方的能力，最省事的做法是什么？</div><div class="card-q-hint">提示：想一想有没有比「两两之间都单独接一根线」更省的做法。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div><strong>RoPE</strong>（旋转位置编码，第 3 课已讲）把位置变成一个旋转角度：位置越远，角度越大。模型在预训练时只见过训练长度以内的角度；Llama 3（8B/70B）的训练上下文是 <strong>8K</strong>，所以位置 0 到 8,191 之外的角度，模型从没见过。</div>
-      <div class="content-section"><p>上一课收口了 VLM 的组装；从这一课开始换到另一半：长上下文。</p><p><strong>因为</strong>位置编码是在训练长度内学的，超出这个范围就是「没见过的角度」。<strong>就像</strong>一把尺子只刻到 8 米，你硬要量 128 米——尺子不是坏了，是刻度根本不存在。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div>当 agent 数量超过 1 个，「互通」（interoperability，两个系统能互相理解并调用对方的能力）就从可选项变成必答题。<strong>点对点连接</strong>（每个 agent 都要为其余每个 agent 单独写一个适配器，A→B、B→A 各一个）是直觉解法，但连接器数量随 agent 数<strong>平方增长</strong>——这正是「标准」存在的第一性理由：把「N 对 N」的网格坍缩成「每个 agent 只对接标准一次」。A2A（Agent2Agent）等开放协议就是干这个的。</div>
+      <div class="content-section"><p>前面几课把单个 agent 的「外壳」拆成 harness / rule / skill。这一课把视角拉到「很多个 agent」。</p><p><strong>因为</strong>每个 agent 的能力和工具都封在自己那一亩三分地里，别的 agent 不知道、也用不上。<strong>就像</strong>十个人各有各的充电器，手机型号不同、插口不一样，你要借电还得再买一个转接头；要是大家都用同一个插口，就一根线搞定。<strong>所以</strong>下面算「点对点 vs 统一标准」的账。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第一笔账：8K 与 128K 差多少位置</div>
-        <div class="step"><div class="step-title">Step 1：两种上下文的位置范围</div>
-          <table><tr><th>上下文</th><th>token 数</th><th>位置范围</th></tr><tr><td>8K</td><td>8,192</td><td>0 – 8,191</td></tr><tr><td>128K</td><td>131,072</td><td>0 – 131,071</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：131,072 ÷ 8,192 = 16。128K 是 8K 的 16 倍。</div>
+        <div class="label">🧮 第一笔账：点对点连接 vs 统一标准</div>
+        <div class="step"><div class="step-title">Step 1：3 个 agent 各管一摊</div>
+          <table><tr><th>agent</th><th>能力</th><th>别人能看到吗</th></tr><tr><td>A</td><td>查订单</td><td>不能</td></tr><tr><td>B</td><td>查库存</td><td>不能</td></tr><tr><td>C</td><td>开发票</td><td>不能</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">3 个 agent、3 个能力，互相都看不见——要互通，就得让每个 agent 为其余每个 agent 各写一个适配器（A→B、B→A 各算一个）。</div>
         </div>
-        <div class="step"><div class="step-title">Step 2：有多少位置没见过</div>
-          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>总位置</td><td>131,072</td><td>131,072</td></tr><tr><td>训练见过</td><td>8,192</td><td>8,192</td></tr><tr><td>没见过的位置</td><td>131,072 − 8,192</td><td><strong>122,880</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：131,072−8,192 = 122,880。93.75% 的位置是训练分布之外的。</div>
+        <div class="step"><div class="step-title">Step 2：点对点连接要几根线</div>
+          <table><tr><th>方式</th><th>算式</th><th>连接数</th></tr><tr><td>点对点</td><td>N×(N−1)</td><td>3×2=<strong>6 根</strong></td></tr><tr><td>统一标准</td><td>N×1</td><td><strong>3 根</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：3 个 agent 每个都为另外 2 个各写一个单向适配器，要 N×(N−1)=3×2=6 个；大家都接到同一个标准上，只要 3 根。</div>
         </div>
-        <div class="step"><div class="step-title">Step 3：旋转角度也放大 16 倍</div>
-          <table><tr><th>位置</th><th>角度倍数</th></tr><tr><td>8,191</td><td>1×</td></tr><tr><td>131,071</td><td><strong>16×</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：131,071÷8,191 ≈ 16。角度超出训练范围，模型没有学过如何解释这些旋转。</div>
-        </div>
-        <div class="step"><div class="step-title">Step 4：显存账也同步涨</div>
-          <table><tr><th>项</th><th>8K</th><th>128K</th></tr><tr><td>序列长度</td><td>8,192</td><td>131,072</td></tr><tr><td>注意力分数</td><td>6.71×10⁷</td><td><strong>1.72×10¹⁰</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：8,192²=6.71×10⁷；131,072²=1.72×10¹⁰。长度 ×16，两两比较 ×256。</div>
+        <div class="step"><div class="step-title">Step 3：agent 涨到 10 个会怎样</div>
+          <table><tr><th>agent 数</th><th>点对点</th><th>统一标准</th></tr><tr><td>3</td><td>6 根</td><td>3 根</td></tr><tr><td>10</td><td>10×9=<strong>90 根</strong></td><td><strong>10 根</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">点对点的连接数按 N² 增长：10 个 agent 要 90 根，统一标准只要 10 根——差 9 倍。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有训练覆盖 → 位置角度都在分布内，模型会解释；没有 → 93.75% 的位置是「没刻度的尺子」，外推必然失真。所以「改配置到 128K」只是把窗口数字改了，位置编码并没有自动学会这 16 倍的距离。</p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>没有互通标准，agent 之间是「点对点」的网——3 个要 6 根线、10 个要 90 根，随 N² 爆炸；有了标准，大家都对接同一个插座，3 个只要 3 根、10 个只要 10 根。这就是「标准」存在的第一性理由：把 N² 的网格坍缩成 N 条对标准线。</p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','52-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','52-1')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-52-1" class="llm-section"><button class="llm-btn" onclick="startChat('52-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="52-1"><div class="chat-toolbar"><button onclick="copyChat('52-1')">📋 复制对话</button><button onclick="clearChat('52-1')">🗑 清空</button><button onclick="stopLLM('52-1')" id="stop-btn-52-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('52-1')" id="regenerate-btn-52-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="52-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「为什么不能直接改 128K」有疑问？比如「RoPE 的角度怎么变」「没见过的位置为什么不能用」？<br><br>告诉我你的模型训练长度，我帮你算外推倍数。</div></div><div class="chat-input-row"><textarea data-input="52-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('52-1')}" rows="1" placeholder="例如：8K 模型直接开 128K 会怎样？"></textarea><button onclick="sendLLM('52-1')">发送</button></div></div></div>
+      <div id="tab-ai-52-1" class="llm-section"><button class="llm-btn" onclick="startChat('52-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="52-1"><div class="chat-toolbar"><button onclick="copyChat('52-1')">📋 复制对话</button><button onclick="clearChat('52-1')">🗑 清空</button><button onclick="stopLLM('52-1')" id="stop-btn-52-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('52-1')" id="regenerate-btn-52-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="52-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「agent 之间怎么互通」有疑问？比如「为什么连接器会按平方增长」「标准为什么能省钱」？<br><br>告诉我你有几个 agent、各自会什么，我帮你算点对点和统一标准的差别。</div></div><div class="chat-input-row"><textarea data-input="52-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('52-1')}" rows="1" placeholder="例如：10 个 agent 点对点要几根线？"></textarea><button onclick="sendLLM('52-1')">发送</button></div></div></div>
       <div id="tab-qna-52-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('52-1')">🔄 换一批</button></div><div class="qna-list" data-qna="52-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 2 ============ -->
   <div class="card" data-card="52-2">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">「没见过那么远的位置」，具体会坏成什么样？如果只把位置「压回去」、不做大规模重训，能救回来吗？</div><div class="card-q-hint">提示：想位置超出训练范围后困惑度会怎样；再想如果把 128K 的位置等比例映射回 8K 的范围，角度会怎样。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">「互通」这件事能不能用一个标准全包了？还是说，它其实是几件不同的事，得用几个标准各管一件？</div><div class="card-q-hint">提示：回顾前两课各讲了一个什么标准、它管哪件事，再看看「互通」是不是只有一件事。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>超出训练长度后，模型对位置的解释失真，<strong>PPL（困惑度，perplexity）急剧上升</strong>。<strong>Position Interpolation</strong>（PI，Chen 等，2023，arXiv:2306.15595）的做法不是外推，而是把位置线性<strong>压缩</strong>回训练范围：位置索引除以 16。PI 论文验证的是 <strong>2,048→32,768</strong>、1,000 步以内微调；本课把同一 16× 压缩套到 8K→128K，是<strong>类比推演</strong>，不代表论文已验证这个基数。</div>
-      <div class="content-section"><p>上一张说位置没见过会坏，这一张看坏成什么样、以及「压回去」为什么有用。</p><p><strong>因为</strong>模型只学过 0–8,191 这个 token 位置范围的角度，直接把 131,071 喂进去等于让它解释一个从未见过的旋转。<strong>就像</strong>把一本按 8 厘米行距排的书硬塞进 128 厘米的版面——字全在，但行距关系乱了。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div>「互通」其实是三个正交的维度，各由一个开放标准管：<strong>MCP</strong>（Model Context Protocol，模型上下文协议，把工具/数据/context 连接进来的「连接层」标准，第 23 课已讲，Anthropic 2024-11 提出、2025-12 捐给 AAIF）、<strong>Agent Skills</strong>（程序性知识「怎么做」的「知识层」标准，第 51 课已讲，2026-10-22 捐给 AAIF）、<strong>A2A</strong>（Agent2Agent 协议，agent 之间能力发现与任务委托的「通信层」标准）。三者正交：一个管「连」、一个管「会」、一个管「通」，谁也替代不了谁。</div>
+      <div class="content-section"><p>上一张看到互通需要标准。这一张回答「要几个标准」——因为「互通」不是一件事，是三件。</p><p><strong>因为</strong>「连上工具」「知道怎么做」「让 agent 找 agent」是三种完全不同的需求。<strong>就像</strong>「插头标准」（连电）、「说明书」（会不会用）、「电话号码簿」（怎么找到对方）是三样东西，你不会用插头标准去找人。<strong>所以</strong>下面把三个维度各归一位。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第二笔账：PI 怎么把位置压回去</div>
-        <div class="step"><div class="step-title">Step 1：外推失败的边界</div>
-          <table><tr><th>输入位置</th><th>是否在训练分布</th><th>结果</th></tr><tr><td>0 – 8,191</td><td>是</td><td>正常</td></tr><tr><td>8,192 – 131,071</td><td>否</td><td>PPL（困惑度）上升，长文能力崩</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">边界：不是「稍微差一点」，而是超出训练范围后模型没有可依据的角度先验。</div>
+        <div class="label">🧮 第二笔账：三个标准各管一维</div>
+        <div class="step"><div class="step-title">Step 1：三个维度一张表</div>
+          <table><tr><th>维度</th><th>问什么</th><th>标准</th></tr><tr><td>连</td><td>能不能调这个工具/数据</td><td>MCP</td></tr><tr><td>会</td><td>会不会做这件事</td><td>Agent Skills</td></tr><tr><td>通</td><td>能不能找到并委托另一个 agent</td><td>A2A</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">连 / 会 / 通 三个正交维度，MCP / Skills / A2A 各管一位——三件不是一回事。</div>
         </div>
-        <div class="step"><div class="step-title">Step 2：PI 的映射</div>
-          <table><tr><th>原位置</th><th>除以 16</th><th>压缩后</th></tr><tr><td>0</td><td>0 ÷ 16</td><td>0</td></tr><tr><td>65,536</td><td>65,536 ÷ 16</td><td>4,096</td></tr><tr><td>131,071</td><td>131,071 ÷ 16</td><td><strong>8,191.9</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：131,071÷16 ≈ 8,191.9，约等于训练上限（略高 0.9）。位置都回到模型见过的范围附近。</div>
+        <div class="step"><div class="step-title">Step 2：各标准的「主体」是谁</div>
+          <table><tr><th>标准</th><th>连接谁和谁</th></tr><tr><td>MCP</td><td>agent ↔ 工具/数据</td></tr><tr><td>Agent Skills</td><td>agent ↔ 知识（怎么做）</td></tr><tr><td>A2A</td><td>agent ↔ agent</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">MCP 连的是「工具」、Skills 装的是「知识」、A2A 通的是「另一个 agent」——主体不同。</div>
         </div>
-        <div class="step"><div class="step-title">Step 3：压缩的代价</div>
-          <table><tr><th>项</th><th>外推</th><th>PI</th></tr><tr><td>位置范围</td><td>0–131,071</td><td>0–8,191.9</td></tr><tr><td>相邻位置间隔</td><td>1</td><td><strong>1/16</strong></td></tr><tr><td>局部区分度</td><td>保留</td><td>下降</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：压缩后相邻两个 token 的角度差只有原来的 1/16，局部位置更难区分。</div>
-        </div>
-        <div class="step"><div class="step-title">Step 4：微调多少步</div>
-          <table><tr><th>项</th><th>PI 论文</th><th>本课示例</th></tr><tr><td>原长度</td><td>2,048</td><td>8,192</td></tr><tr><td>目标长度</td><td>32,768</td><td>131,072</td></tr><tr><td>扩展倍数</td><td>16×</td><td>16×</td></tr><tr><td>微调步数</td><td>≤1,000</td><td>未验证</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">依据：PI 摘要写明 2,048→32,768 只需 1,000 步以内（arXiv:2306.15595）；8K→128K 同属 16×，但论文没有验证这个基数，不能把 1,000 步直接搬过来。</div>
+        <div class="step"><div class="step-title">Step 3：能不能用一个标准全包</div>
+          <table><tr><th>做法</th><th>后果</th></tr><tr><td>一个标准全包</td><td>三个维度挤一起、又大又僵</td></tr><tr><td>三个标准分工</td><td>各管一维、可单独替换</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">一个标准包三件事（连+会+通=3）会「又大又僵」；三个标准正交，缺哪个补哪个、坏哪个换哪个。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>直接外推 → 位置超出训练分布，PPL 上升；PI → 把所有位置压回 8K 范围，模型能用已有角度先验。代价是相邻位置更挤、局部区分度下降。PI 证明「位置可以改」，但只改位置还不够——下一张看还有哪些改法、各付多少训练成本。</p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>互通不是一件事，是三件——连（MCP）、会（Skills）、通（A2A），三个正交标准各管一维。要是硬用一个标准全包，三个维度挤在一起会又大又僵、改一处动全身；分成三个，各管一维、可单独替换，这才符合「正交设计」的第一性原理。</p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','52-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','52-2')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-52-2" class="llm-section"><button class="llm-btn" onclick="startChat('52-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="52-2"><div class="chat-toolbar"><button onclick="copyChat('52-2')">📋 复制对话</button><button onclick="clearChat('52-2')">🗑 清空</button><button onclick="stopLLM('52-2')" id="stop-btn-52-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('52-2')" id="regenerate-btn-52-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="52-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「PI 怎么压位置」有疑问？比如「除以 16 为什么能救回来」「压缩后局部位置会不会混」？<br><br>告诉我原长度和目标长度，我帮你算压缩比。</div></div><div class="chat-input-row"><textarea data-input="52-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('52-2')}" rows="1" placeholder="例如：PI 为什么只需要 1,000 步？"></textarea><button onclick="sendLLM('52-2')">发送</button></div></div></div>
+      <div id="tab-ai-52-2" class="llm-section"><button class="llm-btn" onclick="startChat('52-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="52-2"><div class="chat-toolbar"><button onclick="copyChat('52-2')">📋 复制对话</button><button onclick="clearChat('52-2')">🗑 清空</button><button onclick="stopLLM('52-2')" id="stop-btn-52-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('52-2')" id="regenerate-btn-52-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="52-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「三标准各管一维」有疑问？比如「MCP 和 A2A 会不会重叠」「为什么不能一个标准全包」？<br><br>告诉我你现在的需求是「连工具」「沉淀流程」还是「让 agent 找 agent」，我帮你定位该用哪个标准。</div></div><div class="chat-input-row"><textarea data-input="52-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('52-2')}" rows="1" placeholder="例如：MCP 和 A2A 各管什么？"></textarea><button onclick="sendLLM('52-2')">发送</button></div></div></div>
       <div id="tab-qna-52-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('52-2')">🔄 换一批</button></div><div class="qna-list" data-qna="52-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 3 ============ -->
   <div class="card" data-card="52-3">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">除了「把位置压回去」，还有哪些扩窗办法？PI、NTK、YaRN 各自付出什么训练代价，工程上该怎么选？</div><div class="card-q-hint">提示：三条路分别改的是「位置映射」「旋转频率底数」和「分段插值 + 温度」；比较时要看需要多少 token 与训练步。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">三个标准里，「连」（MCP）和「会」（Skills）前面都讲过了，唯独「通」（A2A）还缺细节。一个 agent 到底怎么「发现」另一个 agent 会什么、并把它请来干活？</div><div class="card-q-hint">提示：想委托别人干活，得先知道它的什么信息？这信息放在哪个固定位置，能让别人按规矩找到？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>三类常见扩窗：<strong>PI</strong> 线性压缩位置（Chen 等，2023，arXiv:2306.15595）；<strong>NTK-aware</strong> 改 RoPE 的旋转频率底数，让不同频率的维度按不同比例缩放；<strong>YaRN</strong>（Peng 等，2023，arXiv:2309.00071）结合分段插值与注意力温度，论文报告比此前方法<strong>省 10× token、2.5× 训练步</strong>。</div>
-      <div class="content-section"><p>上一张看了 PI，这一张把三条路摆在一起比代价。</p><p><strong>因为</strong>三种方法改的东西不同：PI 改位置映射，NTK 改频率底数，YaRN 改分段插值并调温度。改得越细，需要的训练越少，但实现也越复杂。<strong>就像</strong>修一条路：可以整体限速（PI），也可以按车道分别限速（NTK/YaRN）——后者更贴合路况，但设计成本更高。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>A2A</strong>（Agent2Agent 协议，Google 发起、已捐给 Linux Foundation、现为 AAIF 旗下 Growth Stage 项目、Apache 2.0 许可，v1.0 于 2026 年 3 月发布）管 agent 之间的能力发现与任务委托。它的核心机制是 <strong>AgentCard</strong>——一张放在 `/.well-known/agent-card.json` 这个固定路径上的 JSON「数字名片」，写清「我是谁、会什么、怎么连、能做什么」；客户端有三种方式找到它（well-known 路径、注册表/目录、直接配置），找到后可用三种绑定通信（JSON-RPC 2.0 / gRPC / HTTP+JSON/REST）。</div>
+      <div class="content-section"><p>上一张把「通」归给了 A2A。这一张钻进 A2A 的核心——agent 怎么「发现」彼此。</p><p><strong>因为</strong>一个 agent 想委托另一个 agent，得先知道它「会什么、怎么联系」。<strong>就像</strong>你想找人帮你修电脑，得先有一张写着「我会修电脑、电话是 xxx」的名片，照名片打过去。<strong>所以</strong>下面拆 AgentCard 这张「数字名片」。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第三笔账：三种方法各花多少</div>
-        <div class="step"><div class="step-title">Step 1：三种方法改什么</div>
-          <table><tr><th>方法</th><th>改什么</th><th>要不要训练</th></tr><tr><td>PI</td><td>位置索引 ÷ 16</td><td>约 1,000 步</td></tr><tr><td>NTK-aware</td><td>RoPE 频率底数</td><td>通常仍需微调</td></tr><tr><td>YaRN</td><td>分段插值 + 温度</td><td>更少步数</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">依据：三者都在改 RoPE 的角度计算方式，差别在「改多少维度、怎么改」。</div>
+        <div class="label">🧮 第三笔账：AgentCard 数字名片怎么发现</div>
+        <div class="step"><div class="step-title">Step 1：AgentCard 长什么样（一张表）</div>
+          <table><tr><th>字段</th><th>写什么</th></tr><tr><td>name</td><td>我是谁</td></tr><tr><td>description</td><td>我会什么</td></tr><tr><td>skills</td><td>我能做哪些任务（任务列表）</td></tr><tr><td>capabilities</td><td>协议可选项开关：streaming、pushNotifications、extendedAgentCard</td></tr><tr><td>supportedInterfaces（含 url 与绑定）</td><td>怎么联系我</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">AgentCard 就是 agent 的「数字名片」：4 类字段说清「身份 / 能力 / 联系方式」。</div>
         </div>
-        <div class="step"><div class="step-title">Step 2：YaRN 省多少</div>
-          <table><tr><th>项</th><th>相对此前方法</th></tr><tr><td>训练 token</td><td>省 <strong>10×</strong></td></tr><tr><td>训练步数</td><td>省 <strong>2.5×</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">依据：YaRN 摘要原文 “requiring 10x less tokens and 2.5x less training steps than previous methods”。</div>
+        <div class="step"><div class="step-title">Step 2：三种发现方式</div>
+          <table><tr><th>方式</th><th>怎么找</th></tr><tr><td>well-known 路径</td><td>固定 URL 拉 `/agent-card.json`</td></tr><tr><td>注册表/目录</td><td>查一个收录 agent 的目录</td></tr><tr><td>直接配置</td><td>预先写好名片 URL</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">三种发现方式：1 条固定路径 + 1 个目录 + 1 份预配置 = 3 种。</div>
         </div>
-        <div class="step"><div class="step-title">Step 3：PI 的 1,000 步是什么量级</div>
-          <table><tr><th>项</th><th>数值</th></tr><tr><td>PI 微调步数</td><td>≤ 1,000</td></tr><tr><td>目标长度</td><td>32,768</td></tr><tr><td>原长度</td><td>2,048</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：32,768÷2,048 = 16。注意口径：PI 的 1,000 步是绝对步数，YaRN 的 10×/2.5× 是相对此前方法的倍数，两者不能直接比。</div>
-        </div>
-        <div class="step"><div class="step-title">Step 4：怎么选</div>
-          <table><tr><th>场景</th><th>建议</th><th>理由</th></tr><tr><td>快速验证可行性</td><td>PI</td><td>实现最简单</td></tr><tr><td>省训练预算</td><td>YaRN</td><td>10× token、2.5× 步</td></tr><tr><td>要贴合多频段</td><td>NTK / YaRN</td><td>按频率分别缩放</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">判据：先用 PI 验证「能不能扩」，再用 YaRN 压成本；不要一上来就调最复杂的方法。</div>
+        <div class="step"><div class="step-title">Step 3：三种绑定方式</div>
+          <table><tr><th>绑定</th><th>通信协议</th></tr><tr><td>JSON-RPC 2.0</td><td>JSON 远程调用</td></tr><tr><td>gRPC</td><td>高性能二进制</td></tr><tr><td>HTTP+JSON/REST</td><td>纯 HTTP 传 JSON</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">找到之后用 3 种绑定之一通信：JSON-RPC 2.0 / gRPC / HTTP+JSON/REST——共 3 种。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有扩窗方法 → 8K 模型能读更长输入；没有 → 超出训练长度就崩。三种方法的差别不是「谁更先进」，而是「改多细、要多少训练」。工程顺序通常是：PI 验证 → YaRN 降本 → 再按任务评测决定是否值得。</p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>A2A 的「通」靠 AgentCard 这张数字名片落地——放在固定路径 `/.well-known/agent-card.json`，3 种方式发现、3 种绑定通信。没有它，agent 之间互相「看不见」；有了它，一个 agent 能像翻电话号码簿一样发现另一个 agent 会什么、并把它请来干活，这就是「即插即用」里「发现」这一环。</p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','52-3')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','52-3')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-52-3" class="llm-section"><button class="llm-btn" onclick="startChat('52-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="52-3"><div class="chat-toolbar"><button onclick="copyChat('52-3')">📋 复制对话</button><button onclick="clearChat('52-3')">🗑 清空</button><button onclick="stopLLM('52-3')" id="stop-btn-52-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('52-3')" id="regenerate-btn-52-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="52-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「PI / NTK / YaRN」有疑问？比如「三者到底差在哪」「为什么 YaRN 能省 10 倍 token」？<br><br>告诉我你的训练预算，我帮你选一条路。</div></div><div class="chat-input-row"><textarea data-input="52-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('52-3')}" rows="1" placeholder="例如：PI 和 YaRN 该先用哪个？"></textarea><button onclick="sendLLM('52-3')">发送</button></div></div></div>
+      <div id="tab-ai-52-3" class="llm-section"><button class="llm-btn" onclick="startChat('52-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="52-3"><div class="chat-toolbar"><button onclick="copyChat('52-3')">📋 复制对话</button><button onclick="clearChat('52-3')">🗑 清空</button><button onclick="stopLLM('52-3')" id="stop-btn-52-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('52-3')" id="regenerate-btn-52-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="52-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 A2A / AgentCard 有疑问？比如「AgentCard 放在哪」「三种绑定怎么选」？<br><br>告诉我你的 agent 需要被别的 agent 发现吗？我帮你理清要不要上 A2A。</div></div><div class="chat-input-row"><textarea data-input="52-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('52-3')}" rows="1" placeholder="例如：AgentCard 放在哪个路径？"></textarea><button onclick="sendLLM('52-3')">发送</button></div></div></div>
       <div id="tab-qna-52-3" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('52-3')">🔄 换一批</button></div><div class="qna-list" data-qna="52-3"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 4 ============ -->
   <div class="card" data-card="52-4">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">模型标称支持 128K，就真的能用满 128K 吗？「大海捞针」几乎满分，为什么不能证明长上下文能力？</div><div class="card-q-hint">提示：想 NIAH（大海捞针）只考什么——一根针、一个位置、直接召回；真实任务要不要多跳、聚合、推理？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">三个标准都摆出来了，可你的任务有大有小——什么时候得把三个标准全用上，什么时候只用一个就够？</div><div class="card-q-hint">提示：先看你的任务里，出现了「要连工具」「要沉淀流程」「要让 agent 找 agent」里的哪几件。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div><strong>NIAH</strong>（Needle in a Haystack，大海捞针）把一条事实藏进长文，问模型能否找回；<strong>RULER</strong>（Hsieh 等，2024，arXiv:2404.06654）把评测扩成多类任务（检索、多跳、聚合、问答），并允许自定义长度。论文的关键读数：<strong>NIAH 近满分，但 RULER 上大幅下降</strong>；声称 ≥32K token 的模型里<strong>只有一半</strong>能在 32K 维持合格表现。</div>
-      <div class="content-section"><p>上一张讲怎么扩窗，这一张问：扩完真能用吗？</p><p><strong>因为</strong>NIAH 只考「找一根针」，不考「用多根针推理」。真实任务往往要多跳、聚合、比较，难度不同。<strong>就像</strong>考试只考「从书里抄一句话」，抄得满分不代表你会写综述。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div>三个标准是<strong>按需组合</strong>的，不是「要么全上、要么不上」。判断依据是任务里实际出现哪几个维度：只连一个工具 → 只要 MCP；要把一套「怎么做」沉淀复用 → 加 Agent Skills；要让多个 agent 互相委托 → 再加 A2A。这是「最小必要标准」原则——用最少的协议解决当前问题，复杂度随需求涨，而不是一上来就上全套。</div>
+      <div class="content-section"><p>上一张讲清了 A2A。这一张回到选型：三个标准该用几个。</p><p><strong>因为</strong>标准不是免费的——每多一个协议，就多一份实现和运维成本。<strong>就像</strong>你修个台灯只用一个螺丝刀，不会把整个工具箱都搬出来；可要修一整套电路，才需要那套齐全的家伙。<strong>所以</strong>下面按「任务里出现几个维度」来配标准。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第四笔账：标称长度 vs 有效长度</div>
-        <div class="step"><div class="step-title">Step 1：两个指标考的东西不同</div>
-          <table><tr><th>评测</th><th>任务</th><th>典型结果</th></tr><tr><td>NIAH</td><td>找一根针</td><td>接近满分</td></tr><tr><td>RULER</td><td>检索/多跳/聚合/问答</td><td>随长度明显下降</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">依据：RULER 摘要指出几乎所有模型在 NIAH 近满分，但在更长上下文上大幅下降。</div>
+        <div class="label">🧮 第四笔账：按任务配几个标准</div>
+        <div class="step"><div class="step-title">Step 1：三种典型任务</div>
+          <table><tr><th>任务</th><th>连工具</th><th>沉淀流程</th><th>agent 互委托</th></tr><tr><td>每天反复查天气</td><td>要</td><td>不要</td><td>不要</td></tr><tr><td>标准化部署流程</td><td>要</td><td>要</td><td>不要</td></tr><tr><td>多 agent 协同客服</td><td>要</td><td>要</td><td>要</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">三种任务分别命中 1、2、3 个维度——标准数跟着维度走，不是越多越好。</div>
         </div>
-        <div class="step"><div class="step-title">Step 2：32K 的达标率</div>
-          <table><tr><th>项</th><th>数值</th></tr><tr><td>声称至少 32K 的模型</td><td>100%</td></tr><tr><td>32K 仍达标</td><td><strong>约 50%</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：一半的模型在「自己声称能跑」的长度上不达标。标称 ≠ 有效。</div>
+        <div class="step"><div class="step-title">Step 2：对应要几个标准</div>
+          <table><tr><th>任务</th><th>需要的标准</th><th>几个</th></tr><tr><td>每天反复查天气</td><td>MCP</td><td>1 个</td></tr><tr><td>临时查一次天气（<strong>不上标准</strong>）</td><td>直接调 API</td><td>0 个</td></tr><tr><td>标准化部署</td><td>MCP + Skills</td><td>2 个</td></tr><tr><td>多 agent 客服</td><td>MCP + Skills + A2A</td><td>3 个</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">只连工具 → 1 个；要复用流程 → 2 个；要 agent 互委托 → 3 个。1→2→3 逐级加。</div>
         </div>
-        <div class="step"><div class="step-title">Step 3：128K 标称的可能有效长度</div>
-          <table><tr><th>标称</th><th>有效（假设示例）</th><th>差距</th></tr><tr><td>128K</td><td>32K</td><td><strong>4×</strong></td></tr><tr><td>32K</td><td>16K</td><td>2×</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术（整表为假设示例，不是任何模型的实测）：128K÷32K = 4。标称越激进，标称与有效的差距可能越大；具体倍数必须实测。</div>
-        </div>
-        <div class="step"><div class="step-title">Step 4：该信哪个数</div>
-          <table><tr><th>数字来源</th><th>可信度</th></tr><tr><td>产品页标称</td><td>低（上限，不是保证）</td></tr><tr><td>NIAH 分数</td><td>中（只考召回）</td></tr><tr><td>RULER / 业务评测</td><td><strong>高</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">判据：把「标称」当上限，把「RULER + 业务评测」当可用长度。</div>
+        <div class="step"><div class="step-title">Step 3：标准数 = 任务维度数</div>
+          <table><tr><th>维度出现几个</th><th>就上几个标准</th></tr><tr><td>1 个</td><td>1 个标准</td></tr><tr><td>3 个</td><td>3 个标准</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">公式：标准数 = 任务里实际出现的维度数——出现几个用几个，一个都不多上。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有 RULER → 能看到标称与有效的差距（32K 上只有一半达标）；只信 NIAH → 被「近满分」误导。长上下文能力不是「窗口多大」，而是「多长的输入上还能做对多难的任务」。</p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>三个标准是「按需组合」，不是「要么全上」——标准数 = 任务里实际出现的维度数：<strong>长期反复用</strong>的才值得连工具；<strong>一次性、不跨边界</strong>的任务直接调 API，一个标准都不用上。硬给「每天查天气」上全套三标准，等于为 1 个简单动作背上 3 份协议成本——这正是下一张卡要划的底线。</p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','52-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','52-4')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-52-4" class="llm-section"><button class="llm-btn" onclick="startChat('52-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="52-4"><div class="chat-toolbar"><button onclick="copyChat('52-4')">📋 复制对话</button><button onclick="clearChat('52-4')">🗑 清空</button><button onclick="stopLLM('52-4')" id="stop-btn-52-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('52-4')" id="regenerate-btn-52-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="52-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「标称 128K 能不能用」有疑问？比如「NIAH 满分为什么不够」「RULER 怎么测」？<br><br>把你的任务类型发我，我帮你判断该看哪个指标。</div></div><div class="chat-input-row"><textarea data-input="52-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('52-4')}" rows="1" placeholder="例如：128K 标称实际能用多少？"></textarea><button onclick="sendLLM('52-4')">发送</button></div></div></div>
+      <div id="tab-ai-52-4" class="llm-section"><button class="llm-btn" onclick="startChat('52-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="52-4"><div class="chat-toolbar"><button onclick="copyChat('52-4')">📋 复制对话</button><button onclick="clearChat('52-4')">🗑 清空</button><button onclick="stopLLM('52-4')" id="stop-btn-52-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('52-4')" id="regenerate-btn-52-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="52-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「该用几个标准」有疑问？比如「我的任务到底命中几个维度」？<br><br>告诉我你的任务要「连工具 / 沉淀流程 / agent 互委托」里的哪几件，我帮你配标准。</div></div><div class="chat-input-row"><textarea data-input="52-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('52-4')}" rows="1" placeholder="例如：多 agent 客服要几个标准？"></textarea><button onclick="sendLLM('52-4')">发送</button></div></div></div>
       <div id="tab-qna-52-4" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('52-4')">🔄 换一批</button></div><div class="qna-list" data-qna="52-4"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 5 ============ -->
   <div class="card" data-card="52-5">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">就算长度够、任务也不难，为什么放在中间的信息还是会被忽略？位置本身会怎样影响注意力？</div><div class="card-q-hint">提示：想「开头」和「结尾」有什么共同点——都离问题近，或在序列边界上；再想中间要跨过多少 token。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">既然标准有成本，那什么情况下干脆一个标准都不用、直接写代码就完了？「上标准」和「直接写代码」的分界线在哪？</div><div class="card-q-hint">提示：想一想这件事这辈子做几次、要不要给别人用。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div><strong>Lost in the Middle</strong>（Liu 等，2023，arXiv:2307.03172）：把相关信息放在长文的<strong>开头或结尾</strong>时模型表现最好，放在<strong>中间</strong>显著下降，整体呈 <strong>U 形</strong>。Chroma 的《Context Rot》报告（2025）进一步实测 <strong>18 个模型</strong>，发现性能随输入变长而持续下降——即使任务很简单。</div>
-      <div class="content-section"><p>上一张说评测会掉分，这一张给一个更细的原因：信息放在哪，效果不一样。</p><p><strong>因为</strong>一种可能解释是：中间的信息要跨过很多 token 才能被问题「注意到」，注意力（attention）在长序列上分配不均——但论文只报告了位置敏感性，没有证明这个机制。<strong>就像</strong>一长串人传话，站在队首和队尾的人最容易听清，站中间的容易被两边的声音盖住。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div>标准（MCP / Agent Skills / A2A 这三个开放标准）解决的是「跨边界、反复发生」的问题，代价是「多一层抽象」。当任务是<strong>一次性</strong>、<strong>单方</strong>、<strong>内部</strong>时，这层抽象纯属负担——直接写代码更快、更清晰。判断口诀：**复用次数 N 和边界数 B 决定值不值得上标准**——一次性（N=1）且不跨边界（B=1）的任务，直接写代码；跨团队、反复用（N 大）的任务，才值得为标准付抽象成本。</div>
+      <div class="content-section"><p>上一张说「按需组合」，这一张问更极端的问题：什么时候一个都不用。</p><p><strong>因为</strong>标准 = 多一层抽象，抽象本身要付成本。<strong>就像</strong>你写张便条提醒自己「明天交房租」，不会为此去注册一套日历同步协议——写一行字就完了。<strong>所以</strong>下面算「复用次数」这笔账。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第五笔账：位置怎么改变效果</div>
-        <div class="step"><div class="step-title">Step 1：U 形分布</div>
-          <table><tr><th>信息位置</th><th>相对表现</th></tr><tr><td>开头</td><td>高</td></tr><tr><td>中间</td><td><strong>低</strong></td></tr><tr><td>结尾</td><td>高</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">依据：Lost in the Middle 的核心读数——首尾好、中间差，呈 U 形。</div>
+        <div class="label">🧮 第五笔账：标准 vs 直接写代码</div>
+        <div class="step"><div class="step-title">Step 1：一次性任务直接写代码</div>
+          <table><tr><th>任务</th><th>复用次数</th><th>做法</th></tr><tr><td>临时取一次数</td><td>1 次</td><td>写死代码</td></tr><tr><td>长期反复的接口</td><td>100 次</td><td>上标准</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">一次性任务写死代码最省；只有反复用的才值得为标准付抽象成本。</div>
         </div>
-        <div class="step"><div class="step-title">Step 2：中间要跨多少 token</div>
-          <table><tr><th>上下文</th><th>中间位置</th><th>到两端距离</th></tr><tr><td>8K</td><td>4,096</td><td>约 4,096</td></tr><tr><td>128K</td><td>65,536</td><td><strong>约 65,536</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：128K 的中间点到任一端约 65,536 token，是 8K 的 16 倍。</div>
+        <div class="step"><div class="step-title">Step 2：抽象成本 vs 复用收益</div>
+          <table><tr><th>情形</th><th>抽象成本</th><th>复用收益</th></tr><tr><td>N=1 次</td><td>接标准花 100</td><td>省 0（只用 1 次）</td></tr><tr><td>N=100 次</td><td>接标准花 100</td><td>省 100×10=<strong>1000</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术（示意值）：接一次标准花固定成本 100；复用 1 次省 0、复用 100 次省 1000——N 越大越划算。</div>
         </div>
-        <div class="step"><div class="step-title">Step 3：18 个模型都在退化</div>
-          <table><tr><th>报告</th><th>模型数</th><th>结论</th></tr><tr><td>Context Rot（2025）</td><td><strong>18</strong></td><td>整体呈退化趋势</td></tr><tr><td>是否接近窗口上限才退化</td><td>否</td><td>远未填满就开始掉</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">依据：Chroma 报告评测 18 个模型，包括 GPT-4.1、Claude 4、Gemini 2.5、Qwen3；原文说性能随长度“越来越不可靠”，未逐模型断言全部退化。</div>
-        </div>
-        <div class="step"><div class="step-title">Step 4：工程上怎么放信息</div>
-          <table><tr><th>做法</th><th>效果</th></tr><tr><td>关键信息放开头/结尾</td><td>利用 U 形两端</td></tr><tr><td>把问题复述在结尾</td><td>缩短到关键信息的距离</td></tr><tr><td>先检索再塞入</td><td>直接减少中间噪声</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">判据：长文不是「塞进去就行」，位置与噪声都会影响召回。</div>
+        <div class="step"><div class="step-title">Step 3：分界判据</div>
+          <table><tr><th>判据</th><th>直接代码</th><th>上标准</th></tr><tr><td>复用次数</td><td>N=1</td><td>N 大</td></tr><tr><td>跨边界吗</td><td>不跨（内部）</td><td>跨团队/平台</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">分界：一次性 + 不跨边界 → 直接代码；反复 + 跨边界 → 上标准。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有位置意识 → 关键信息放首尾、问题复述在结尾；没有 → 把答案埋在 128K 中间，然后奇怪模型为什么没看到。Lost in the Middle 与 Context Rot 共同说明：有效上下文不仅取决于长度，还取决于信息在序列里的位置和周围噪声。</p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>标准解决「跨边界、反复发生」，代价是「多一层抽象」。一次性、单方、内部的任务，直接写代码更省（接标准花 100、只复用 1 次省 0）；跨团队、反复用的任务才值得付抽象成本（复用 100 次省 1000）。硬给「临时取一次数」上标准，是为一次性的活背上长期的协议负担。</p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','52-5')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','52-5')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-52-5" class="llm-section"><button class="llm-btn" onclick="startChat('52-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="52-5"><div class="chat-toolbar"><button onclick="copyChat('52-5')">📋 复制对话</button><button onclick="clearChat('52-5')">🗑 清空</button><button onclick="stopLLM('52-5')" id="stop-btn-52-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('52-5')" id="regenerate-btn-52-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="52-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「中间信息被忽略」有疑问？比如「U 形是怎么测出来的」「为什么 18 个模型都会退化」？<br><br>告诉我你的文档结构，我帮你决定关键信息放哪。</div></div><div class="chat-input-row"><textarea data-input="52-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('52-5')}" rows="1" placeholder="例如：答案放中间真的会丢吗？"></textarea><button onclick="sendLLM('52-5')">发送</button></div></div></div>
+      <div id="tab-ai-52-5" class="llm-section"><button class="llm-btn" onclick="startChat('52-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="52-5"><div class="chat-toolbar"><button onclick="copyChat('52-5')">📋 复制对话</button><button onclick="clearChat('52-5')">🗑 清空</button><button onclick="stopLLM('52-5')" id="stop-btn-52-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('52-5')" id="regenerate-btn-52-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="52-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「标准 vs 直接代码」有疑问？比如「什么任务不该上标准」「抽象成本怎么估」？<br><br>告诉我你的任务是做一次还是反复做、跨不跨团队，我帮你判断该不该上标准。</div></div><div class="chat-input-row"><textarea data-input="52-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('52-5')}" rows="1" placeholder="例如：一次性任务要上标准吗？"></textarea><button onclick="sendLLM('52-5')">发送</button></div></div></div>
       <div id="tab-qna-52-5" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('52-5')">🔄 换一批</button></div><div class="qna-list" data-qna="52-5"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 6 ============ -->
   <div class="card" data-card="52-6">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">那「有效上下文」到底怎么量、怎么用？用什么任务测、测到什么算过、最后怎么把它写进选型结论？</div><div class="card-q-hint">提示：分三层——单针召回、多任务、业务评测；判据是「达标的最长输入」，不是配置里的数字。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">把前面五张合起来，这套「标准生态」给了我们什么？它又是怎么落到具体的一家 harness（运行时）里、变成能跑的东西的？</div><div class="card-q-hint">提示：标准是「通用图纸」，harness 是「具体造出来的机器」。同一张图纸，四家造出来的机器会一样吗？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>「有效上下文」（effective context length）指模型<strong>仍能达标的最长 token 输入</strong>，由 RULER 一类多任务评测定义，而不是产品页上的窗口数字。工程上通常分三层：NIAH 快速验证召回 → RULER 看多任务衰减 → 业务评测确认任务可用。</div>
-      <div class="content-section"><p>上一张说位置会影响效果，这一张收口：把「能用多长」变成一个可测的数。</p><p><strong>因为</strong>标称长度只是上限，真实可用长度要在具体任务上测出来。<strong>所以</strong>先跑单针，再跑多任务，最后跑业务样本；取三层都达标的最长输入。<strong>就像</strong>买鞋不能只看尺码表，要试穿走两步——尺码是标称，合脚才是有效。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div>三个开放标准（MCP / Agent Skills / A2A）共同构成 agent 的「标准生态」——它们解决的是<strong>跨工具、跨平台</strong>的通用层，但不解决「一个 agent 具体怎么被编排、怎么跑」。后者是 <strong>harness</strong>（运行时，第 49 课已讲）的职责。四家主流的 harness——Claude Code、OpenAI Agents SDK、Google ADK、LangGraph——各自用不同的<strong>设计哲学</strong>去落地同一套标准，这正是第 53 课的主题。</div>
+      <div class="content-section"><p>前面五张把「互通 → 三标准 → A2A → 组合 → 边界」走完。这一张收口，并把线索交给下一课。</p><p><strong>因为</strong>标准是「通用图纸」，只定义「接口长什么样」；要让 agent 真跑起来，还得有台「机器」把它造出来。<strong>就像</strong>USB 标准只规定插口形状，但苹果和戴尔的电脑内部怎么布线、各用各的。<strong>所以</strong>下面把「标准层」和「harness 层」分开，并预告四家怎么落地。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第六笔账：三层评测怎么定有效长度</div>
-        <div class="step"><div class="step-title">Step 1：三层各测什么</div>
-          <table><tr><th>层</th><th>任务</th><th>能回答什么</th></tr><tr><td>1 NIAH</td><td>单针召回</td><td>能不能找到</td></tr><tr><td>2 RULER</td><td>检索/多跳/聚合/问答</td><td>多任务还稳不稳</td></tr><tr><td>3 业务评测</td><td>真实样本</td><td>任务能不能用</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">判据：三层都达标，才把该长度写进选型结论。</div>
+        <div class="label">🧮 第六笔账：标准生态的位置</div>
+        <div class="step"><div class="step-title">Step 1：标准层 vs harness 层</div>
+          <table><tr><th>层</th><th>管什么</th><th>谁定义</th></tr><tr><td>标准层</td><td>接口/格式（通用）</td><td>MCP/Skills/A2A</td></tr><tr><td>harness 层</td><td>编排/运行（具体）</td><td>各家框架</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">标准层定「接口长什么样」、harness 层定「怎么编排运行」——两层分工。</div>
         </div>
-        <div class="step"><div class="step-title">Step 2：有效长度怎么取</div>
-          <table><tr><th>输入长度</th><th>RULER 是否达标</th><th>结论</th></tr><tr><td>16K</td><td>是</td><td>可用</td></tr><tr><td>32K</td><td>是</td><td>可用</td></tr><tr><td>64K</td><td><strong>否</strong></td><td>不可用</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">有效长度 = 达标的最长输入 = 32K；标称可以是 128K，但结论写 32K。</div>
+        <div class="step"><div class="step-title">Step 2：三标准一张总表</div>
+          <table><tr><th>标准</th><th>管什么</th><th>给出</th></tr><tr><td>MCP</td><td>连</td><td>工具/数据/context 接口</td></tr><tr><td>Agent Skills</td><td>会</td><td>程序性知识格式</td></tr><tr><td>A2A</td><td>通</td><td>agent 发现/委托</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">连 / 会 / 通 三个标准，给出「接口 / 知识 / 发现」三样通用件。</div>
         </div>
-        <div class="step"><div class="step-title">Step 3：标称与有效的账</div>
-          <table><tr><th>项</th><th>数值（假设示例）</th></tr><tr><td>标称窗口</td><td>128K = 131,072</td></tr><tr><td>假设有效</td><td>32K = 32,768</td></tr><tr><td>可用率</td><td><strong>25%</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：32,768÷131,072 = 25%。本课把「达标」定义为业务阈值；RULER 原报告的合格线是 Llama-2-7B 在 4K 的 85.6%。按你实测的有效值规划，不要用标称。</div>
-        </div>
-        <div class="step"><div class="step-title">Step 4：写进选型结论的格式</div>
-          <table><tr><th>结论项</th><th>写法</th></tr><tr><td>标称</td><td>128K（产品上限）</td></tr><tr><td>有效</td><td>实测值（示例 32K）</td></tr><tr><td>业务可用</td><td>按任务再打折</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">判据：三个数分开写，不要把标称当有效。</div>
+        <div class="step"><div class="step-title">Step 3：四家 harness 各自落地（引 48 课）</div>
+          <table><tr><th>harness</th><th>设计哲学（预告）</th></tr><tr><td>Claude Code</td><td>context-first</td></tr><tr><td>OpenAI Agents SDK</td><td>agent-first</td></tr><tr><td>Google ADK</td><td>runtime-first</td></tr><tr><td>LangGraph</td><td>state-first</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">同一套标准，四家 harness 各用一种设计哲学去落地——共 4 种，下堂课展开。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有有效上下文的定义 → 能按实测可用率做规划（示例 25%）；只信标称 → 按 128K 设计，实际可能 32K 就掉。长上下文不是「窗口越大越好」，而是「在你要的任务上，多长还能做对」。下一课算：这么长的序列，工程上怎么跑得动。</p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>标准生态给了我们「即插即用」的通用层——MCP 管连、Skills 管会、A2A 管通；但它不解决「agent 怎么编排运行」，那是 harness 的活。同一套标准，四家 harness 各用各的设计哲学去落地——这就把问题从「有哪些标准」推进到「怎么选一家 harness」，正是第 53 课的主题。</p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','52-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','52-6')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-52-6" class="llm-section"><button class="llm-btn" onclick="startChat('52-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="52-6"><div class="chat-toolbar"><button onclick="copyChat('52-6')">📋 复制对话</button><button onclick="clearChat('52-6')">🗑 清空</button><button onclick="stopLLM('52-6')" id="stop-btn-52-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('52-6')" id="regenerate-btn-52-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="52-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「有效上下文怎么量」有疑问？比如「三层评测怎么安排」「为什么标称 128K 只写 32K」？<br><br>告诉我你的任务和文档长度，我帮你设计评测方案。</div></div><div class="chat-input-row"><textarea data-input="52-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('52-6')}" rows="1" placeholder="例如：怎么测出模型真正能用多长？"></textarea><button onclick="sendLLM('52-6')">发送</button></div></div></div>
+      <div id="tab-ai-52-6" class="llm-section"><button class="llm-btn" onclick="startChat('52-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="52-6"><div class="chat-toolbar"><button onclick="copyChat('52-6')">📋 复制对话</button><button onclick="clearChat('52-6')">🗑 清空</button><button onclick="stopLLM('52-6')" id="stop-btn-52-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('52-6')" id="regenerate-btn-52-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="52-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「标准生态」有疑问？比如「标准层和 harness 层什么关系」「四家 harness 怎么选」？<br><br>告诉我你现在更关心「跨平台互通」还是「选哪家框架」，我帮你接下一课。</div></div><div class="chat-input-row"><textarea data-input="52-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('52-6')}" rows="1" placeholder="例如：标准生态和 harness 什么关系？"></textarea><button onclick="sendLLM('52-6')">发送</button></div></div></div>
       <div id="tab-qna-52-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('52-6')">🔄 换一批</button></div><div class="qna-list" data-qna="52-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <div class="footer-nav">
-    <p style="font-size:14px;">第 52 课完成 · 位置外推与有效上下文</p>
-    <a href="#" onclick="switchLesson(51);return false;">← 上一课：VLM 怎么组装</a>
-    <a href="#" onclick="switchLesson(53);return false;">下一课：长上下文怎么跑得动 →</a>
+    <p style="font-size:14px;">第 52 课完成 · 下一课：第 53 课「四种设计哲学与选型」</p>
+    <a href="#" onclick="switchLesson(53);return false;">进入第 53 课：四种设计哲学与选型 →</a>　·　<a href="#" onclick="switchLesson(51);return false;">← 上一课：Skill 技能</a>
   </div></div>

@@ -2,203 +2,177 @@
 
 
   <div class="lesson-intro">
-    <h2>第 45 课：Rule 规则</h2>
-    <p class="subtitle">紧接第 44 课《Harness 运行时》：那一课把 agent 收成一句总纲——<strong>agent = 概率核心 + 确定性外壳</strong>。这一课只追一个问题——<strong>外壳上要装的第一件东西「约束」：LLM 每步输出都是概率采样、会越界，那「什么不能做、什么不能输出」这件事，怎么才能不靠模型自觉、而被真正「保证」？</strong> 我们把 rule（规则，约束层）拆成三种形态——持久指令、生命周期钩子、并行 guardrail——一路算清「软 vs 硬」的分界、guardrail 并行与阻塞的代价，最后收口：<strong>rule 的本质，是把「什么不能变」从模型手里拿走，交给确定性代码</strong>。</p>
+    <h2>第 45 课：DPO 变体族</h2>
+    <p class="subtitle">DPO 即直接偏好优化，第 44 课讲清了它的三条缺陷——β 敏感、还得驻留一份参考模型占显存、可能退化。这一课沿着"每个变体砍掉 DPO 一个缺陷"的思路，依次走 IPO（正则化）、KTO（不要配对数据）、CPO（无参考对比 + 正例 SFT 正则）、ORPO（删参考模型 + 合并 SFT 即监督微调）、SimPO（长度归一 + 删参考模型），最后用一张对比表教你怎么按数据、显存、目标来选。</p>
 
     <div class="lesson-goal">
       <div class="goal-label">🎯 学完这 6 步你将能够：</div>
-      <div class="goal-text">① 算清「靠 prompt 求模型别越界」的漏网率：单次照做 95%、跑 100 次<strong>期望</strong>漏 5 次；只有确定性校验（白名单 / 参数校验）才是 0<br>② 说清 rule 的三种形态（持久指令 / hooks / guardrail）各由谁执行、触发几次，并用「执行者是谁」划出软硬分界<br>③ 算出 guardrail 并行 vs 阻塞的账：时延 max(5,10)=10s vs 5+10=15s，以及并行白烧 800 token 的代价，并讲清 rule 的边界（不是鉴权、不是幂等）</div>
+      <div class="goal-text">① 说出 DPO 的三个缺陷：β 敏感、要驻留参考模型、chosen 概率可能下滑（第四个"长度偏差"是 SimPO 另外指出的）<br>② 对应说出每个变体砍掉哪个缺陷、用了什么机制<br>③ 会按"数据形态 / 要不要参考模型 / 目标"三个维度选变体</div>
     </div>
 
     <div class="roadmap">
-      <div class="roadmap-title">🗺 本节推理链（6 步逻辑递进：从「怎么保证不越界」到「把不能变的锁死」）</div>
+      <div class="roadmap-title">🗺 本节推理链（6 步：从"β 敏感"到"五个变体怎么选"）</div>
       <div class="roadmap-flow">
-        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">要让一个 agent「敢放手跑」，就必须先解决「什么不能做、什么不能输出」——而模型每步都是概率采样、会越界，<strong>所以</strong>保证不能靠模型自觉，得有一个确定性的<b class="rn-key">约束层 rule</b>。</span></div>
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">DPO 的隐式奖励 r=β·log(π/π_ref) 没有上限：<strong>因为</strong>偏好越确定，DPO 的最优解对任何 β 都把负例概率压向 0，KL 正则的相对强度随之越来越弱，<strong>所以</strong> β 再大也拦不住过拟合；与此同时 σ 早已饱和、这一对的梯度趋近 0。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">既然「<b>约束层 rule</b>」不能靠模型自觉，<strong>所以</strong>要看它落在哪：写进 context 的持久指令、挂在生命周期事件上的 hooks、跑在输入输出上的 guardrail。<b class="rn-key">三种形态</b>。</span></div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">这个病可以用"有界的二次回归"治，<strong>于是</strong> IPO 给对数比定一个固定目标 τ⁻¹/2——<strong>因为</strong>达标就好，不再"越高越好"。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">既然「<b>三种形态</b>」各管一段，<strong>所以</strong>要分清它们的软硬——指令是 context（读到 ≠ 照做）、hook/guardrail 是 harness 代码（必然拦截）。<b class="rn-key">软硬之分</b>。</span></div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">但 DPO/IPO 都要求"成对"偏好数据，<strong>所以</strong>当只有单个"好/坏"标签时 KTO 上场——<strong>因为</strong>前景理论按"相对参考点的得失"算价值，单条回答拿自己的奖励和参考点比就能算效用。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">既然「<b>软硬之分</b>」认定硬约束由代码执行、而代码也要花时间，<strong>所以</strong> guardrail 这个硬约束就有了「并行 vs 阻塞」两种付账方式——并行省时延但可能白烧 token、阻塞省 token 但更慢。<b class="rn-key">并行 vs 阻塞</b>。</span></div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">参考模型还要多占一份显存，<strong>因此</strong> CPO 把参考分布换成均匀先验 U（π_ref 项相消），再加一个只作用于正例的 NLL 项当正则；再进一步，<strong>因为</strong> ORPO 把 SFT 项与赔率形式的偏好项写进同一个单体损失，而赔率只含策略自己的 π，参考模型自然也不需要了。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">既然「<b>并行 vs 阻塞</b>」都在讲 rule 能做什么，<strong>所以</strong>要划它的边界——rule 是兜底，不是鉴权、不是幂等的替代，系统该保证的不能甩给 rule。<b class="rn-key">边界</b>。</span></div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">隐式奖励还有个坑：log 概率总和会被回答长短污染，<strong>所以</strong> SimPO 用"平均 log 概率"当奖励、除以长度归一，同时把参考模型也删掉。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">既然「<b>边界</b>」划清了，<strong>所以</strong>收口：rule 干的就是把「什么不许变」从模型手里拿出来、交给确定性代码；下一步再把「怎么做」也沉淀成<b class="rn-key">skill</b>。</span></div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text"><strong>【支链 · 收口】</strong>五个变体各砍 DPO 一个缺陷，<strong>因此</strong>选型不靠名字新不新，而看三问：数据是配对的吗、要不要参考模型、目标要什么——<strong>于是</strong>落成一张对比表。</span></div>
       </div>
     </div>
 
-    <div class="meta-tags"><span class="meta-tag">rule</span><span class="meta-tag">约束</span><span class="meta-tag">guardrail</span><span class="meta-tag">hooks</span><span class="meta-tag">CLAUDE.md</span><span class="meta-tag">软硬约束</span></div>
+    <div class="meta-tags"><span class="meta-tag">DPO</span><span class="meta-tag">IPO</span><span class="meta-tag">KTO</span><span class="meta-tag">CPO</span><span class="meta-tag">ORPO</span><span class="meta-tag">SimPO</span></div>
   </div>
 
   <!-- ============ CARD 1 ============ -->
   <div class="card" data-card="45-1">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">上一课把 agent 收成「概率核心 + 确定性外壳」。要让 agent 敢放手跑，得先保证「什么不能做、什么不能输出」——这句话能靠「在提示里求模型别越界」来保证吗？</div><div class="card-q-hint">提示：想一想「求它别越界」这几个字，模型是怎么「听到」的——是变成了一道必须执行的命令，还是只是影响它这一次采样的一句上下文？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">DPO 的 β 稍微调一点，模型就翻脸，这个"敏感"的根子在哪？</div><div class="card-q-hint">提示：回想上一课 DPO 的隐式奖励 r=β·log(π/π_ref) 里，那个对数比有没有上限；再想"无限大"的奖励差会让 sigmoid 变成什么。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div><strong>rule</strong>（规则，约束层，回答「什么不能做、什么不能输出」的那套机制）的对立面是「靠 prompt 软性约束」。这里有个绕不开的事实：模型每次输出都是<strong>采样</strong>——按概率分布抽一个 token，同一句提示它可能照做、也可能无视。Anthropic 官方文档直接写明：CLAUDE.md 这类指令「是上下文，而非强制配置」，要「无论模型怎么决定都拦下」得改用 PreToolUse hook（code.claude.com/docs/en/memory）。所以「求它别越界」只是改变采样概率，不是一道闸门。</div>
-      <div class="content-section"><p>上一课收口在「概率核心 + 确定性外壳」。这一张先问：约束能不能靠核心自己保证。</p><p><strong>因为</strong>模型是概率采样，所以「求它别越界」只是软约束。<strong>就像</strong>对一个总忘事的人口头交代「千万别忘」——他大概率记得，但没保证；要有保证，得设一道他绕不过去的物理闸门。<strong>所以</strong>下面算一笔「软约束的漏网率」账。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>IPO（Identity Preference Optimization）</strong>出自 Azar et al. 2023（arXiv:2310.12036）《A General Theoretical Paradigm to Understand Learning from Human Preferences》。这篇论文不是只提 IPO，而是提出统一框架 <strong>ΨPO</strong>，把 RLHF（基于人类反馈的强化学习）和 DPO 都包进去，IPO 是其中一个特例。它要治的病正是 DPO 的过拟合：当数据集里所有标注者一致偏好 y_w 时，奖励差会趋向无穷，模型就把 π(y_w)/π(y_l) 推到无穷大。</div>
+      <div class="content-section"><p>上一课（第 44 课）DPO 用隐式奖励 r=β·log(π/π_ref) 把 RL 换成一次分类。但它有个隐患：<strong>奖励差没有上限。</strong>如果训练集里某对数据"好答案"被一边倒地偏好，模型会想把 π(y_w)/π(y_l) 推到无穷大——sigmoid 压成 1，这一对的梯度趋近 0；更根本的问题是，偏好越确定，DPO 的最优解对任何 β 都令 π(y_l)≈0，KL 正则的相对强度越来越弱，所以 β 再大也拦不住过拟合。</p><p>IPO 的做法是把<strong>"无界的 sigmoid 分类"换成"有界的二次回归"</strong>：给对数比值差定一个固定目标 τ⁻¹/2，让模型去"达标"，而不是"越高越好"。可以把这<strong>类比</strong>成两场考试——DPO 是没有上限的考试、分数越高越好，学生刷到天文数字；IPO 是达标考试、满分 5 分，考到 5 分就停，超了还要扣。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第一笔账：靠 prompt 软约束，漏网多少</div>
-        <div class="step"><div class="step-title">Step 1：模型每步是「采样」，不是「执行」</div>
-          <table><tr><th>环节</th><th>性质</th><th>结果</th></tr><tr><td>决策</td><td>概率采样</td><td>同一提示可不同</td></tr><tr><td>工具执行</td><td>确定性</td><td>同一参数同一结果</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">模型负责的那一步是采样，所以「遵守规则」这件事本身也是概率的，不是必然的。</div>
+        <div class="label">🧮 IPO 把"无界"改成"有界"</div>
+        <div class="step"><div class="step-title">Step 1：DPO 的对数比无上限，sigmoid 迅速饱和</div>
+          <table><tr><th>对数比 gap = log(π(y_w)/π_ref(y_w)) − log(π(y_l)/π_ref(y_l))</th><th>DPO 的 sigmoid σ(β·gap)，取 β=1</th></tr><tr><td>1.0</td><td>σ(1.0) = 0.731</td></tr><tr><td>5.0</td><td>σ(5.0) = 0.993</td></tr><tr><td>20.0</td><td>σ(20.0) ≈ 1.000</td></tr></table>
+          <div class="step-desc">gap 从 1 涨到 20，σ 从 0.73 顶到 1.00——<strong>偏好越确定，DPO 的最优解对任何 β 都把 π(y_l) 压向 0，KL 正则的相对强度越来越弱，这才是"β 再大也拦不住"的原因；而 σ 饱和后这一对的梯度也趋于 0。</strong></div>
         </div>
-        <div class="step"><div class="step-title">Step 2：软约束的「漏网」账</div>
-          <table><tr><th>项</th><th>数值（示意）</th></tr><tr><td>单次照做率</td><td>95%（漏网 5%）</td></tr><tr><td>一天跑危险调用</td><td>100 次</td></tr><tr><td>期望漏网</td><td>100 × 5% = <strong>5</strong> 次</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：即使模型 95% 的概率会遵守，100 次里期望漏 5 次——软约束的保证是「大概率」，不是「一定」。</div>
-        </div>
-        <div class="step"><div class="step-title">Step 3：软约束 vs 硬约束的漏网</div>
-          <table><tr><th>约束方式</th><th>性质</th><th>100 次漏网</th></tr><tr><td>求它别越界</td><td>软（靠采样）</td><td>5 次</td></tr><tr><td>代码拦截</td><td>硬（写死）</td><td><strong>0</strong> 次</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">软约束把保证押在模型这次采样上（期望漏 5 次）；硬约束把保证押在 harness 的代码上——但<strong>只有确定性校验（白名单 / 正则 / 参数校验）才是 0 漏</strong>，判定若交给 LLM 型 guardrail，仍会漏检。</div>
+        <div class="step"><div class="step-title">Step 2：IPO 定一个固定目标 τ⁻¹/2，超额反而扣分</div>
+          <table><tr><th>对数比 gap</th><th>IPO 目标（τ=1 → 1/(2τ)=0.5）</th><th>损失 (gap − 0.5)²</th></tr><tr><td>0.5</td><td>0.5</td><td>0</td></tr><tr><td>1.0</td><td>0.5</td><td>0.25</td></tr><tr><td>5.0</td><td>0.5</td><td>20.25</td></tr><tr><td>20.0</td><td>0.5</td><td>380.25</td></tr></table>
+          <div class="step-desc">gap 超过目标（5、20）损失反而暴增——<strong>IPO 让模型"达标就好"，把无界优化变成有界回归，KL 正则不再被一边倒的偏好架空（τ 仍需调）。</strong></div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>rule 解决的<strong>不是</strong>「让模型更听话」，而是「让约束不依赖模型听不听话」——软约束把保证押在采样上（100 次期望漏 5），硬约束把保证押在代码上。注意「硬」不等于「0 漏」：判定若是确定性校验才是 0，判定若交给 LLM 型 guardrail，拦截虽强制、识别仍可能漏。</p></div>
+      <div class="highlight-box"><div class="label">🎯 留下什么问题</div><p>有 sigmoid 无界奖励差 → 模型把 π(y_w)/π(y_l) 推到无穷，β 敏感、过拟合；有二次回归固定目标 → 达标即停。<strong>下一个问题：如果连"成对"的偏好数据都凑不齐，只有单个"这条好不好"的标签，还能做偏好对齐吗？</strong></p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','45-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','45-1')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-45-1" class="llm-section"><button class="llm-btn" onclick="startChat('45-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="45-1"><div class="chat-toolbar"><button onclick="copyChat('45-1')">📋 复制对话</button><button onclick="clearChat('45-1')">🗑 清空</button><button onclick="stopLLM('45-1')" id="stop-btn-45-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('45-1')" id="regenerate-btn-45-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="45-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「软约束为什么靠不住」有疑问？比如「模型为什么会无视提示」「漏网率怎么算」？<br><br>告诉我你的 agent 每天大概跑多少次危险操作，我帮你估算软约束会漏几次。</div></div><div class="chat-input-row"><textarea data-input="45-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('45-1')}" rows="1" placeholder="例如：靠 prompt 求它别越界，能保证吗？"></textarea><button onclick="sendLLM('45-1')">发送</button></div></div></div>
+      <div id="tab-ai-45-1" class="llm-section"><button class="llm-btn" onclick="startChat('45-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="45-1"><div class="chat-toolbar"><button onclick="copyChat('45-1')">📋 复制对话</button><button onclick="clearChat('45-1')">🗑 清空</button><button onclick="stopLLM('45-1')" id="stop-btn-45-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('45-1')" id="regen-btn-45-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="45-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 IPO 有疑问？比如"τ 和 β 是一回事吗""为什么用二次不用三次？"<br><br>我会用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="45-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('45-1')}" rows="1" placeholder="例如：τ=0.1 时目标变成多少？"></textarea><button onclick="sendLLM('45-1')">发送</button></div></div></div>
       <div id="tab-qna-45-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('45-1')">🔄 换一批</button></div><div class="qna-list" data-qna="45-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 2 ============ -->
   <div class="card" data-card="45-2">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">既然约束不能靠模型自觉，那要「保证不越界」，这层确定性约束必须落在 agent 的哪几个位置、为什么偏偏是这几个？</div><div class="card-q-hint">提示：沿着「一次 agent 运行」的时间线想——开始前、每一步动作前、输入进来时 / 输出出去时，这些关键时刻分别能挂什么？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">连"好/坏"配对数据都凑不齐，只有单个"这条好不好"的标签，还能对齐吗？</div><div class="card-q-hint">提示：先想 DPO 为什么必须"成对"——它的损失是不是非得两条序列；再想人对"好评"和"差评"的感受是不是一样强。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>rule 的三种常见形态（载体来自 Claude Code 与 OpenAI Agents SDK）：①<strong>持久指令</strong>——常驻 context 的规则（Claude Code 的 CLAUDE.md、<code>.claude/rules/</code> 里的 Rules，或 system prompt 常量）；②<strong>生命周期钩子</strong>——挂在事件上的确定性脚本（PreToolUse / PostToolUse，承接第 44 课）；③<strong>guardrail</strong>（护栏，跑在输入 / 输出上的校验，OpenAI Agents SDK 的 input / output guardrail，配 tripwire＝绊线——检测到危险就抛异常、立即中止执行）。三者都是「把约束落到 harness」的形态。</div>
-      <div class="content-section"><p>上一张看到约束不能靠模型自觉。这一张把「确定性约束」的三处落点摊开。</p><p><strong>因为</strong>约束要生效，必须有一个「确定性的东西」在某个时刻执行它。<strong>就像</strong>交通管制有三种落地方式：写在路口的告示牌（常驻提示）、红灯传感器（事件触发）、高速入口的安检（进出检查）。<strong>所以</strong>下面把三种形态对齐到「触发时机 / 谁执行 / 软硬」。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>KTO（Kahneman-Tversky Optimization）</strong>出自 Ethayarajh et al. 2024（arXiv:2402.01306，ICML 2024）《KTO: Model Alignment as Prospect Theoretic Optimization》。它借用行为经济学 Tversky & Kahneman（1992，累积前景理论；原始版本为 Kahneman & Tversky 1979）的<strong>前景理论</strong>：人对"损失"比对"收益"更敏感（损失厌恶），所以单个"好/坏"信号也能训，不需要把两条回答配成对。</div>
+      <div class="content-section"><p>上一张卡片 IPO 治好了 β 敏感，但它和 DPO 一样，都要求数据是"成对"的（y_w, y_l）。现实中大量反馈只有单个信号：一条回答被点"赞"或"踩"，并没有它的"对手"。<strong>KTO 就从这里切入——只用一个"好/坏"标签就能训。</strong></p><p>它的底气来自<strong>前景理论</strong>：人对"损失 10 块"的痛感，大约是"收益 10 块"的 2.25 倍。可以把这<strong>类比</strong>成电商评价——平台不用把两条评论配成对，只要给单条评论打"好评/差评"就能学；而"差评"（损失）对用户决策的冲击远大于"好评"（收益）。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第二笔账：约束的三种落点</div>
-        <div class="step"><div class="step-title">Step 1：三种形态一张表</div>
-          <table><tr><th>形态</th><th>例子</th><th>触发时机</th><th>谁执行</th></tr><tr><td>持久指令</td><td>CLAUDE.md / rules / system prompt</td><td>会话开始常驻（path-scoped rules 匹配文件时才载）</td><td>模型读（软）</td></tr><tr><td>生命周期钩子</td><td>PreToolUse / PostToolUse</td><td>动作前后</td><td>harness 脚本（硬）</td></tr><tr><td>guardrail</td><td>input / output guardrail</td><td>输入进 / 输出出</td><td>harness 校验（硬）</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">三种形态的区别不是「管的内容」，而是「落在哪一刻、由谁执行」——这决定它软还是硬。</div>
+        <div class="label">🧮 前景理论价值函数：损失比收益重 2.25 倍</div>
+        <div class="step"><div class="step-title">Step 1：Kahneman-Tversky 价值函数（α=0.88，λ=2.25）</div>
+          <table><tr><th>结果 x</th><th>价值 v(x)</th><th>算式</th></tr><tr><td>+10（收益）</td><td>+7.59</td><td>10^0.88 = 7.59</td></tr><tr><td>−10（损失）</td><td>−17.07</td><td>−2.25 × 10^0.88 = −17.07</td></tr><tr><td>比值 |−17.07| ÷ 7.59</td><td>2.25</td><td>损失厌恶系数 λ</td></tr></table>
+          <div class="step-desc">同样大小的得失（±10），损失的主观冲击 17.07 是收益 7.59 的 2.25 倍——<strong>这就是"损失厌恶"；KTO 能只靠单个标签训练，靠的是把每条回答与参考点比较算得失，λ 只决定好/坏两侧的权重。</strong></div>
         </div>
-        <div class="step"><div class="step-title">Step 2：一次 10 步任务里，三种形态各触发几次</div>
-          <table><tr><th>形态</th><th>触发次数（示意）</th></tr><tr><td>持久指令</td><td>1 次（会话开始）</td></tr><tr><td>hooks（PreToolUse）</td><td>10 × 1 = <strong>10</strong> 次</td></tr><tr><td>guardrail</td><td>1 输入 + 1 输出 = <strong>2</strong> 次</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：10 步任务每步调 1 个工具 → PreToolUse 触发 10 次；agent 级 guardrail 只数 input / output 两个边界点各 1 次（tool guardrail 每步都触发，见第 4 卡追问）。</div>
-        </div>
-        <div class="step"><div class="step-title">Step 3：软硬占比</div>
-          <table><tr><th>性质</th><th>触发次数</th></tr><tr><td>硬约束（hooks + guardrail）</td><td>10 + 2 = <strong>12</strong> 次</td></tr><tr><td>软约束（持久指令）</td><td><strong>1</strong> 次</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">真正「保证」的是后两类确定性代码（共 12 次硬拦截），持久指令只有 1 次且是软的。</div>
+        <div class="step"><div class="step-title">Step 2：KTO 把幂函数换成 logistic σ，并加 β 控制饱和</div>
+          <table><tr><th>项</th><th>前景理论原始形式</th><th>KTO 的替换</th></tr><tr><td>价值函数</td><td>x^α（有数值不稳定问题）</td><td>logistic σ（凹于收益、凸于损失）</td></tr><tr><td>风险厌恶程度</td><td>曲率 α=0.88（λ=2.25 管损失厌恶）</td><td>超参数 β，越大越快饱和；损失厌恶改由可调的 λ_D/λ_U 控制</td></tr></table>
+          <div class="step-desc">KTO 用 σ 替换幂函数避免数值不稳定，用 β 控制价值随奖励饱和的速度——<strong>单个"好/坏"标签 + 不对称的价值函数，就能直接算损失。</strong></div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>三种形态不是三选一，是<strong>分层</strong>——持久指令把规矩写进语境（软、量大、覆盖广），hooks 在动作前拦截（硬、每步），guardrail 在输入输出把关（硬、边界）。真正「保证不越界」的是后两类确定性代码，不是最显眼的那份指令。</p></div>
+      <div class="highlight-box"><div class="label">🎯 留下什么问题</div><p>有配对数据 → DPO/IPO 能训；没有配对、只有单个好坏 → KTO 用前景理论也能训。<strong>下一个问题：成对数据里那个"坏回答"（负例）只被当成分母，能不能更直接地"踩"它一脚？</strong></p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','45-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','45-2')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-45-2" class="llm-section"><button class="llm-btn" onclick="startChat('45-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="45-2"><div class="chat-toolbar"><button onclick="copyChat('45-2')">📋 复制对话</button><button onclick="clearChat('45-2')">🗑 清空</button><button onclick="stopLLM('45-2')" id="stop-btn-45-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('45-2')" id="regenerate-btn-45-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="45-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对三种形态有疑问？比如「CLAUDE.md 和 rules 差在哪」「hooks 和 guardrail 会不会重叠」？<br><br>说清你想在哪一刻拦什么，我帮你选该用哪种形态。</div></div><div class="chat-input-row"><textarea data-input="45-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('45-2')}" rows="1" placeholder="例如：三种形态各在什么时候触发？"></textarea><button onclick="sendLLM('45-2')">发送</button></div></div></div>
+      <div id="tab-ai-45-2" class="llm-section"><button class="llm-btn" onclick="startChat('45-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="45-2"><div class="chat-toolbar"><button onclick="copyChat('45-2')">📋 复制对话</button><button onclick="clearChat('45-2')">🗑 清空</button><button onclick="stopLLM('45-2')" id="stop-btn-45-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('45-2')" id="regen-btn-45-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="45-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 KTO 有疑问？比如"没有配对数据它到底怎么算损失？"<br><br>我会用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="45-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('45-2')}" rows="1" placeholder="例如：λ=2.25 是怎么来的？"></textarea><button onclick="sendLLM('45-2')">发送</button></div></div></div>
       <div id="tab-qna-45-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('45-2')">🔄 换一批</button></div><div class="qna-list" data-qna="45-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 3 ============ -->
   <div class="card" data-card="45-3">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">持久指令、hooks、guardrail 都叫「规则」，可它们谁能真正「保证」、谁只是「劝」？这条分界线该划在哪、凭什么这样划？</div><div class="card-q-hint">提示：回看它们分别由「谁」来执行——是模型读进去再自己决定，还是 harness 的代码直接执行？两者差别在哪里？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">参考模型还要多占一份显存，能不能一边学偏好、一边防止正例概率掉下去，顺手把参考模型省掉？</div><div class="card-q-hint">提示：CPO 把参考分布换成均匀先验 U，让 π_ref 项在对比里相消；再加一项只作用于正例的 MLE，起什么作用？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>软硬的分界在<strong>「约束的执行者是谁」</strong>：写进 context 的指令（CLAUDE.md、rules、system prompt）由<strong>模型</strong>读取并「决定要不要遵守」——Anthropic 文档原话：CLAUDE.md 是「上下文而非强制配置」，要「无论模型怎么决定都拦下」得用 PreToolUse hook；而 hooks、guardrail 由 <strong>harness 的确定性代码</strong>执行，模型越不过去。一句话：执行者是模型 = 软，执行者是代码 = 硬。</div>
-      <div class="content-section"><p>上一张看到三种形态。这一张只追一个词：软 vs 硬。</p><p><strong>因为</strong>「保证」这个词很重，只有确定性代码配得上。<strong>就像</strong>写进员工手册的「禁止」是软约束（有人会违反），刷卡门禁是硬约束（没卡就是进不去）。<strong>所以</strong>下面用「谁能绕过谁」把分界算清楚。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>CPO（Contrastive Preference Optimization）</strong>出自 Xu et al. 2024（arXiv:2401.08417）《Contrastive Preference Optimization: Pushing the Boundaries of LLM Performance in Machine Translation》。它最初为机器翻译提出：把 ALMA 模型用精心构造的偏好数据再训一步得到 ALMA-R，性能追平甚至超过 GPT-4 和 WMT 冠军。</div>
+      <div class="content-section"><p>上一张卡片看到 KTO 能处理非配对数据。现在换个方向：能不能把参考模型也省掉？CPO 的做法是把参考分布设成均匀先验 U——此时 π_ref(y_w) 与 π_ref(y_l) 相等、在对比项里直接相消，<strong>对比项只剩策略自己的 log 概率差，参考模型不必驻留。</strong>同时它加了一项 −λ·log π(y_w)，只作用于正例：论文把它当作 behavior cloning 正则，防止训练中正例概率下滑。</p><p>可以把这<strong>类比</strong>成老师改作业：DPO 只说"这篇比那篇好"；CPO 除了说这句，还把好作文再抄一遍（正例 MLE 正则），免得学生为了学"比较"反而把好作文本身写丢了。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第三笔账：软硬分界划在哪</div>
-        <div class="step"><div class="step-title">Step 1：用「执行者」判软硬</div>
-          <table><tr><th>形态</th><th>执行者</th><th>模型能绕过吗</th><th>性质</th></tr><tr><td>持久指令</td><td>模型</td><td>能（采样无视）</td><td>软</td></tr><tr><td>hooks</td><td>harness 代码</td><td>不能</td><td>硬（判定是确定性代码）</td></tr><tr><td>guardrail</td><td>harness 代码</td><td>不能</td><td>硬（拦截强制；判定可能由模型给出，会漏检）</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">执行者是模型 → 软（模型可以选择不听）；执行者是代码 → 硬（模型越不过去）。</div>
+        <div class="label">🧮 CPO 损失：对比项 + 正例 MLE 项</div>
+        <div class="step"><div class="step-title">Step 1：损失拆成两项</div>
+          <table><tr><th>项</th><th>公式</th><th>作用</th></tr><tr><td>对比项</td><td>−log σ(β·log π(y_w) − β·log π(y_l))</td><td>同时拉高正例、压低负例</td></tr><tr><td>正例 MLE 项</td><td>−λ·log π(y_w)</td><td>专门拉高正例</td></tr></table>
         </div>
-        <div class="step"><div class="step-title">Step 2：软约束为什么「不能保证」</div>
-          <table><tr><th>约束</th><th>100 次危险调用漏网（期望）</th></tr><tr><td>软（模型执行）</td><td>100 × 5% = <strong>5</strong> 次（期望）</td></tr><tr><td>硬·确定性校验（白名单 / 参数校验）</td><td><strong>0</strong> 次</td></tr><tr><td>硬·LLM 型 guardrail</td><td>判定靠模型分类，<strong>可能漏检</strong>（拦截是强制的，识别不是）</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">复用第一张卡的数字：软约束把保证押在采样上，5% 的漏网率在 100 次里就是 5 次。</div>
-        </div>
-        <div class="step"><div class="step-title">Step 3：什么时候软约束也够用</div>
-          <table><tr><th>风险</th><th>例子</th><th>够用吗</th></tr><tr><td>低（漏了不致命）</td><td>命名规范</td><td>软约束够</td></tr><tr><td>高（写生产 / 发请求）</td><td>删库</td><td>必须硬约束</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">软硬不是好坏，是按风险选——风险低的地方软约束就够，风险高的地方必须上代码。</div>
+        <div class="step"><div class="step-title">Step 2：代入 π(y_w)=0.6、π(y_l)=0.2、β=1、λ=0.1 算总损失（论文式中 λ=1，此处 0.1 为示意）</div>
+          <table><tr><th>步骤</th><th>算式</th><th>结果</th></tr><tr><td>对比项参数</td><td>log 0.6 − log 0.2 = log 3</td><td>1.0986</td></tr><tr><td>σ(1.0986)</td><td>1 ÷ (1 + e^(−1.0986))</td><td>0.75</td></tr><tr><td>对比项</td><td>−log 0.75</td><td>0.2877</td></tr><tr><td>MLE 项</td><td>−0.1 × log 0.6</td><td>0.0511</td></tr><tr><td><strong>总损失</strong></td><td>0.2877 + 0.0511</td><td><strong>0.3388</strong></td></tr></table>
+          <div class="step-desc">对比项贡献 0.2877、MLE 项贡献 0.0511——<strong>对比项是主力（拉高正、压低负），MLE 项再给正例加一把劲。</strong></div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>软硬的分界不是「语气强弱」，是<strong>执行者</strong>——模型执行的指令是软约束（可绕过、100 次期望漏 5），harness 执行的代码是硬约束（模型无法覆盖）。但「硬」只保证<strong>拦得住就一定拦</strong>：判定如果是确定性校验，才是 0 漏；判定如果交给 LLM 型 guardrail，仍可能识别不出来。所以还要追问一句：「它最后一步的判定，是确定性代码还是模型？」</p></div>
+      <div class="highlight-box"><div class="label">🎯 留下什么问题</div><p>参考模型多占一份显存 → CPO 用均匀先验让 π_ref 相消，再加正例 MLE 防概率下滑。<strong>下一个问题：CPO 还是"偏好项 + 正例 MLE"两件事，能不能把 SFT 和偏好对齐合进一个损失、一步训完？</strong></p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','45-3')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','45-3')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-45-3" class="llm-section"><button class="llm-btn" onclick="startChat('45-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="45-3"><div class="chat-toolbar"><button onclick="copyChat('45-3')">📋 复制对话</button><button onclick="clearChat('45-3')">🗑 清空</button><button onclick="stopLLM('45-3')" id="stop-btn-45-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('45-3')" id="regenerate-btn-45-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="45-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「软 vs 硬」有疑问？比如「system prompt 里写规则算软还是硬」「能不能把软约束也变硬」？<br><br>告诉我你想约束的动作和它执行的方式，我帮你判断它软还是硬。</div></div><div class="chat-input-row"><textarea data-input="45-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('45-3')}" rows="1" placeholder="例如：软硬的分界线到底划在哪？"></textarea><button onclick="sendLLM('45-3')">发送</button></div></div></div>
+      <div id="tab-ai-45-3" class="llm-section"><button class="llm-btn" onclick="startChat('45-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="45-3"><div class="chat-toolbar"><button onclick="copyChat('45-3')">📋 复制对话</button><button onclick="clearChat('45-3')">🗑 清空</button><button onclick="stopLLM('45-3')" id="stop-btn-45-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('45-3')" id="regen-btn-45-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="45-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 CPO 有疑问？比如"它和 DPO 的区别到底在哪？"<br><br>我会用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="45-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('45-3')}" rows="1" placeholder="例如：CPO 为什么不需要参考模型？"></textarea><button onclick="sendLLM('45-3')">发送</button></div></div></div>
       <div id="tab-qna-45-3" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('45-3')">🔄 换一批</button></div><div class="qna-list" data-qna="45-3"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 4 ============ -->
   <div class="card" data-card="45-4">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">guardrail 要跑一遍校验，可它和主 agent 谁先谁后？「并行跑」省时间，代价是什么？</div><div class="card-q-hint">提示：想一想「边开车边安检」和「安检完再发车」——前者快，但车已经开出去一段了；后者慢，但车没动。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">参考模型占一份显存，SFT 和偏好对齐还得分两段，能不能一起省掉？</div><div class="card-q-hint">提示：DPO 的隐式奖励是 π 与 π_ref 的比值，所以要多驻留一份模型；再想：如果偏好项直接用"赔率 π/(1−π)"这种只含策略自己的量，能不能把它和 SFT 项写进同一个损失？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>OpenAI Agents SDK 的 input guardrail 有<strong>两种执行模式</strong>（官方文档 openai.github.io/openai-agents-python/guardrails/）：<strong>并行</strong>（默认 run_in_parallel=True，guardrail 与 agent 同时启动，时延最优，但 tripwire 触发时 agent 可能已消耗 token、执行了工具）；<strong>阻塞</strong>（run_in_parallel=False，guardrail 先跑完、agent 才启动，tripwire 触发则 agent 根本不执行，省 token 与副作用）。这是「时延 vs 成本」的经典权衡。</div>
-      <div class="content-section"><p>上一张分清软硬。这一张算「硬」的代价：guardrail 也要花时间。</p><p><strong>因为</strong>校验有成本，并行和阻塞是两种支付方式。<strong>就像</strong>安检：边排队边安检（并行）快，但坏人可能已经过了闸；先安检再放行（阻塞）慢，但坏人进不来。<strong>所以</strong>下面算并行 vs 阻塞的时延与 token 账。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>ORPO（Odds Ratio Preference Optimization）</strong>出自 Hong, Lee & Thorne 2024（arXiv:2403.07691，KAIST）《ORPO: Monolithic Preference Optimization without Reference Model》。"Monolithic（单体）"是它的核心卖点：把 SFT 和偏好对齐合进<strong>一个</strong>损失，不需要 SFT 预热阶段，也不需要参考模型。</div>
+      <div class="content-section"><p>上一张卡片 CPO 已经不用参考模型了（参考分布取均匀先验，π_ref 项相消）。ORPO 再往前走一步：<strong>不再分"先 SFT、再偏好"两段，而是把 SFT 项和偏好项写进同一个单体损失。</strong>偏好项用 odds ratio（赔率）odds = π/(1−π)——它只含策略自己的概率，本来就不需要参考模型；论文选它而不是概率比的理由是<strong>更稳定、对不被偏好回答的打压更温和、优先拉正例</strong>。</p><p>可以把这<strong>类比</strong>成赛马赔率：1:4 的赔率直接表达"这匹马更可能赢"，不需要另外找一匹"基准马"来比——ORPO 就把这种"自比较"用在了偏好上。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第四笔账：guardrail 并行 vs 阻塞</div>
-        <div class="step"><div class="step-title">Step 1：两种模式的时序</div>
-          <table><tr><th>模式</th><th>谁先启动</th><th>tripwire 触发时 agent 状态</th></tr><tr><td>并行</td><td>同时</td><td>可能已烧 token / 执行工具</td></tr><tr><td>阻塞</td><td>guardrail 先</td><td>未启动（0 消耗）</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">并行让 agent 先跑着，阻塞让 agent 等校验通过才跑——这是两种时序。</div>
+        <div class="label">🧮 Odds Ratio 把差距放大，还不用参考模型</div>
+        <div class="step"><div class="step-title">Step 1：同一对概率，odds ratio 比 log ratio 更"敏感"</div>
+          <table><tr><th>量</th><th>算式</th><th>结果</th></tr><tr><td>π(y_w)=0.8 的 odds</td><td>0.8 ÷ 0.2</td><td>4.0</td></tr><tr><td>π(y_l)=0.2 的 odds</td><td>0.2 ÷ 0.8</td><td>0.25</td></tr><tr><td>log 概率比（不含 π_ref）</td><td>log(0.8 ÷ 0.2)</td><td>1.386</td></tr><tr><td>ORPO 的 log odds ratio</td><td>log(4.0 ÷ 0.25)</td><td><strong>2.773</strong></td></tr></table>
+          <div class="step-desc">同一对 (0.8 vs 0.2)，log odds ratio = 2.773，正好是 log 概率比 = 1.386 的两倍（2 倍只在 π_l = 1−π_w 时成立）——<strong>odds ratio 对"谁更被偏好"更敏感。</strong></div>
         </div>
-        <div class="step"><div class="step-title">Step 2：时延账</div>
-          <table><tr><th>模式</th><th>算式</th><th>总时延（示意）</th></tr><tr><td>并行</td><td>max(5, 10)</td><td><strong>10s</strong></td></tr><tr><td>阻塞</td><td>5 + 10</td><td><strong>15s</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：guardrail 5s、agent 10s。并行取两者较大值 max(5,10)=10s，阻塞串行相加 5+10=15s，省 5s。</div>
-        </div>
-        <div class="step"><div class="step-title">Step 3：成本账（tripwire 触发时）</div>
-          <table><tr><th>模式</th><th>恶意输入下 agent 消耗</th></tr><tr><td>阻塞</td><td><strong>0 token</strong>（未启动）</td></tr><tr><td>并行</td><td>可能已烧 <strong>800 token</strong>（示意）</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">阻塞在恶意请求下 agent 0 成本；并行里 agent 可能先烧了 800 token 才被叫停，差 800。</div>
+        <div class="step"><div class="step-title">Step 2：ORPO 单体损失 = SFT 项 + λ × 赔率偏好项（论文 λ 取 0.1~0.25）</div>
+          <table><tr><th>项</th><th>公式</th><th>作用</th></tr><tr><td>SFT 项</td><td>−log π(y_w)</td><td>教会"好的回答长什么样"</td></tr><tr><td>赔率偏好项</td><td>−log σ(log odds(y_w) − log odds(y_l))</td><td>教"好于坏"的取舍</td></tr></table>
+          <div class="step-desc">两项合在一个损失里同时优化——<strong>没有参考模型、没有 SFT 预热阶段，一步训完。</strong></div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>并行与阻塞不是「哪个对」，是<strong>拿时延换确定性</strong>——并行把时延压到 max(5,10)=10s，代价是 tripwire 晚一步、可能白烧 800 token；阻塞先验后跑，恶意请求 0 成本，但每次都要等满 5+10=15s。贵的模型 + 高风险选阻塞，便宜 + 高吞吐选并行。</p></div>
+      <div class="highlight-box"><div class="label">🎯 留下什么问题</div><p>有参考模型 → 多占一份显存 + 两段式训练；用 odds ratio → 自比较、合并成一个损失。<strong>下一个问题：DPO 的隐式奖励还有个坑——log 概率总和会被回答长短污染，怎么把长度这个干扰消掉？</strong></p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','45-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','45-4')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-45-4" class="llm-section"><button class="llm-btn" onclick="startChat('45-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="45-4"><div class="chat-toolbar"><button onclick="copyChat('45-4')">📋 复制对话</button><button onclick="clearChat('45-4')">🗑 清空</button><button onclick="stopLLM('45-4')" id="stop-btn-45-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('45-4')" id="regenerate-btn-45-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="45-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 guardrail 并行 / 阻塞有疑问？比如「输出 guardrail 为什么没有并行模式」「怎么选 run_in_parallel」？<br><br>告诉我你的 guardrail 和 agent 各耗时多久，我帮你算并行能省多少。</div></div><div class="chat-input-row"><textarea data-input="45-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('45-4')}" rows="1" placeholder="例如：guardrail 5s、agent 10s，并行省多少？"></textarea><button onclick="sendLLM('45-4')">发送</button></div></div></div>
+      <div id="tab-ai-45-4" class="llm-section"><button class="llm-btn" onclick="startChat('45-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="45-4"><div class="chat-toolbar"><button onclick="copyChat('45-4')">📋 复制对话</button><button onclick="clearChat('45-4')">🗑 清空</button><button onclick="stopLLM('45-4')" id="stop-btn-45-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('45-4')" id="regen-btn-45-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="45-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 ORPO 有疑问？比如"odds ratio 为什么能替代参考模型？"<br><br>我会用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="45-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('45-4')}" rows="1" placeholder="例如：ORPO 和 CPO 都删了参考模型，差在哪？"></textarea><button onclick="sendLLM('45-4')">发送</button></div></div></div>
       <div id="tab-qna-45-4" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('45-4')">🔄 换一批</button></div><div class="qna-list" data-qna="45-4"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 5 ============ -->
   <div class="card" data-card="45-5">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">rule 能拦住「不该做的事」，可为什么有了 rule 还是不能把 agent 直接放飞到任何环境里随便跑？它到底管不到哪些事、为什么管不到？</div><div class="card-q-hint">提示：想一想——拦住「agent 自己手滑越界」和「外部有人恶意攻击 / 同一操作重复执行」是同一回事吗？rule 管的是哪一类？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">用 log 概率总和当奖励时，回答长短会直接左右奖励大小，怎么让奖励不被长度绑架？</div><div class="card-q-hint">提示：先想 log 概率是正还是负、token 越多总和往哪个方向走；再想"总分"和"平均分"哪个更能代表质量。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>rule 是<strong>兜底</strong>，不是万能保险。它拦的是「模型这一步的概率输出越界」，管不了两件事：<strong>鉴权</strong>（谁有权做，是身份 / 权限系统的事，rule 只能在你已经拿到权限之后、在动作上再卡一道）与<strong>幂等</strong>（同一操作重复执行结果一致，是操作语义本身、靠工具设计保证，rule 拦不了「重复提交」）。把这两件事甩给 rule，是最常见的误用。</div>
-      <div class="content-section"><p>上一张算清 guardrail 的账。这一张给 rule 划边界：它再硬，也有管不到的。</p><p><strong>因为</strong>rule 只在一个动作「要发生的那一刻」拦，它不管「你是谁」、也不管「这动作做两遍会怎样」。<strong>就像</strong>门禁能拦住没卡的人，但拦不住「有卡的人一天刷 10 次」（那是权限和计费系统的事）。<strong>所以</strong>下面把「rule 能管 / 管不了」对齐。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>SimPO（Simple Preference Optimization）</strong>出自 Meng et al. 2024（arXiv:2405.14734，NeurIPS 2024）《SimPO: Simple Preference Optimization with a Reference-Free Reward》。它的隐式奖励 = β/|y| · Σ log π(y_i)，也就是<strong>长度归一后的平均 log 概率</strong>，同时删掉参考模型，并在对比项里加一个目标奖励差 γ。</div>
+      <div class="content-section"><p>上一张卡片 ORPO 删了参考模型，但奖励里还藏着"长度偏差"：log π 恒为负，token 越多，总 log 概率越负。当"好答案"比"坏答案"更长时，模型为了让它赢，只得人为抬高这条长回答每个 token 的概率去补长度扣分——这种过度补偿把模型推向"越长越好"，最终生成更长但质量更低的回答。SimPO 的办法是<strong>除以长度，把"总 log 概率"换成"平均每个 token 的 log 概率"</strong>。</p><p>可以把这<strong>类比</strong>成考试排名：按"总分"排，写多写少都掺进分数，长度成了干扰；按"平均分"排，才真正比出每道题的把握——SimPO 就是把奖励从"总分"换成"平均分"。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第五笔账：rule 的边界——能管 vs 管不了</div>
-        <div class="step"><div class="step-title">Step 1：三件事一张表</div>
-          <table><tr><th>场景</th><th>rule 能管吗</th><th>该谁管</th></tr><tr><td>模型想删生产库</td><td>能（PreToolUse 拦）</td><td>rule</td></tr><tr><td>外部未授权用户</td><td>不能</td><td>鉴权（IAM / 登录）</td></tr><tr><td>同一扣款重复提交</td><td>不能</td><td>幂等（去重键）</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">rule 管「这一步该不该发生」，管不了「你是谁」（鉴权）与「做两遍是否一样」（幂等）。</div>
+        <div class="label">🧮 长度归一：把"总分"换成"平均分"</div>
+        <div class="step"><div class="step-title">Step 1：总 log 概率会被长度污染</div>
+          <table><tr><th>回答</th><th>token 数 |y|</th><th>总 log 概率 Σlog π</th><th>平均 log 概率</th></tr><tr><td>y_w（长）</td><td>6</td><td>−3.0</td><td>−0.5</td></tr><tr><td>y_l（短）</td><td>3</td><td>−1.8</td><td>−0.6</td></tr></table>
+          <div class="step-desc">只看总 log 概率：y_w（长）=−3.0 反而输给 y_l（短）=−1.8——<strong>好答案因为更长被"长度扣分"误杀；模型为了让它赢，只能人为抬高这条长回答每个 token 的概率（过度补偿），这正是"长度污染"的根。</strong></div>
         </div>
-        <div class="step"><div class="step-title">Step 2：把鉴权甩给 rule 会怎样（反例）</div>
-          <table><tr><th>项</th><th>说明</th></tr><tr><td>rule 校验的</td><td>动作参数是否危险</td></tr><tr><td>rule 不校验的</td><td>调用者身份</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">没有鉴权时，任何拿到工具调用通道的人都能触发——rule 拦的是「动作」，不是「人」。</div>
-        </div>
-        <div class="step"><div class="step-title">Step 3：把幂等甩给 rule 会怎样（反例）</div>
-          <table><tr><th>项</th><th>结果</th></tr><tr><td>重复提交</td><td>2 次</td></tr><tr><td>每次参数</td><td>都合法</td></tr><tr><td>rule 放行</td><td>2 次 → 扣 <strong>2</strong> 次款</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">重复提交 2 次、每次参数都合法，rule 每次都放行。hook 能读 <code>tool_input</code>、自己记次数做近似去重，但真正的幂等要靠服务端的幂等键。</div>
+        <div class="step"><div class="step-title">Step 2：SimPO 除以长度后，结论翻转</div>
+          <table><tr><th>奖励口径</th><th>y_w（长）</th><th>y_l（短）</th><th>谁更好</th></tr><tr><td>不归一（总 log π）</td><td>−3.0</td><td>−1.8</td><td>误判 y_l</td></tr><tr><td>SimPO（平均 log π）</td><td>−0.5</td><td>−0.6</td><td><strong>y_w（长）对</strong></td></tr></table>
+          <div class="step-desc">除以长度后，奖励只衡量"平均每个 token 生成得有多自信"——<strong>论文 4.2 节与 4.4 节（表 6）实测：去掉长度归一，回答长度与似然的 Spearman 相关达 0.82（强正相关，越长越被利用）；加归一后降到 0.34（DPO 为 0.59）。</strong></div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>rule 的边界 = <strong>它只在「动作要发生的那一刻」起作用</strong>——管「这一步该不该发生」，不管「你是谁」（鉴权）、不管「做两遍是否一样」（幂等）。把这些甩给 rule，等于在门禁上堆了一堆它天生看不见的东西，防线反而漏。</p></div>
+      <div class="highlight-box"><div class="label">🎯 留下什么问题</div><p>有长度污染 → 奖励被"回答长短"绑架，长/短偏好失真；有长度归一 → 奖励只看平均质量。<strong>最后一个问题：五个变体各砍掉 DPO 一个缺陷，我的场景到底该选哪个？</strong></p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','45-5')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','45-5')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-45-5" class="llm-section"><button class="llm-btn" onclick="startChat('45-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="45-5"><div class="chat-toolbar"><button onclick="copyChat('45-5')">📋 复制对话</button><button onclick="clearChat('45-5')">🗑 清空</button><button onclick="stopLLM('45-5')" id="stop-btn-45-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('45-5')" id="regenerate-btn-45-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="45-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 rule 的边界有疑问？比如「鉴权和 rule 到底怎么分工」「幂等能不能也交给 hook」？<br><br>告诉我你的 agent 会做哪些有副作用的操作，我帮你判断哪些该靠 rule、哪些得靠别的机制。</div></div><div class="chat-input-row"><textarea data-input="45-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('45-5')}" rows="1" placeholder="例如：rule 能不能替代鉴权？"></textarea><button onclick="sendLLM('45-5')">发送</button></div></div></div>
+      <div id="tab-ai-45-5" class="llm-section"><button class="llm-btn" onclick="startChat('45-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="45-5"><div class="chat-toolbar"><button onclick="copyChat('45-5')">📋 复制对话</button><button onclick="clearChat('45-5')">🗑 清空</button><button onclick="stopLLM('45-5')" id="stop-btn-45-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('45-5')" id="regen-btn-45-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="45-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 SimPO 有疑问？比如"长度归一会不会让短回答占便宜？"<br><br>我会用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="45-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('45-5')}" rows="1" placeholder="例如：γ 这个目标奖励差是干嘛的？"></textarea><button onclick="sendLLM('45-5')">发送</button></div></div></div>
       <div id="tab-qna-45-5" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('45-5')">🔄 换一批</button></div><div class="qna-list" data-qna="45-5"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 6 ============ -->
   <div class="card" data-card="45-6">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">把前面五张卡合起来看，rule 到底做了件什么事？它和「概率核心 + 确定性外壳」是什么关系？</div><div class="card-q-hint">提示：用一句话收口——「什么不能做 / 什么不能输出」这件事，从前在谁手里，现在在谁手里？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">五个变体各砍掉 DPO 一个缺陷，我的场景到底该选哪个？</div><div class="card-q-hint">提示：按三个维度逐一问自己——数据是"配对"还是"单条好坏"、显存允不允许驻留参考模型、任务里"长度"是不是干扰项。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>rule 的本质一句话：<strong>把「什么不能变」从模型手里拿走，交给确定性代码</strong>。模型负责「怎么变」（概率决策），rule 负责「什么不能变」（确定性约束）。这是第 44 课总纲「概率核心 + 确定性外壳」在「约束」维度的具体落地——外壳上装的第一件东西就是 rule；下一件是 skill（把「怎么做」也沉淀下来，第 46 课）。</div>
-      <div class="content-section"><p>前面五张把 rule 的「为什么需要 / 三形态 / 软硬 / 代价 / 边界」走完。这一张收口。</p><p><strong>因为</strong>核心不可靠，约束必须由外壳接管。<strong>就像</strong>自动驾驶：神经网络决定「怎么开」（概率），而「最高限速」「禁止逆行」这些「不能变」写在确定性控制器里。<strong>所以</strong>下面收一张表，并预告下一课。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div>五个变体（IPO / KTO / CPO / ORPO / SimPO）不是"取代"关系，而是<strong>各自针对 DPO 的一个缺陷做修补</strong>。选型不看名字新不新，而看三个维度：数据形态（配对 / 单条）、要不要参考模型（显存）、目标里有没有"长度"这类干扰项。下一课（第 46 课）会讲"在线 + 无参考"这类更激进的演化。</div>
+      <div class="content-section"><p>前面五张卡片逐个走完了五个变体。现在收口：<strong>它们不是五选一的对立关系，而是"你缺什么就补什么"。</strong></p><p>可以把这<strong>类比</strong>成修车：不是"越贵的零件越好"，而是先诊断车子的毛病（β 敏感？没配对数据？显存不够？），再对症下药——诊断对了，零件自然选对。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第六笔账：rule 到底转移了什么</div>
-        <div class="step"><div class="step-title">Step 1：核心 vs 外壳在「约束」上的分工</div>
-          <table><tr><th>层</th><th>管什么</th><th>性质</th></tr><tr><td>概率核心（模型）</td><td>怎么变（决策）</td><td>概率</td></tr><tr><td>确定性外壳（rule）</td><td>什么不能变（约束）</td><td>写死</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">模型负责「怎么变」，rule 负责「什么不能变」——两者分工，不是同一个东西。</div>
+        <div class="label">🧮 五个变体 × DPO 缺陷对照表</div>
+        <div class="step"><div class="step-title">Step 1：每个变体砍掉什么、要什么、要不要参考模型</div>
+          <table><tr><th>变体</th><th>砍掉 DPO 哪个缺陷</th><th>数据要求</th><th>参考模型</th></tr><tr><td>DPO</td><td>（基线）</td><td>成对 (y_w,y_l)</td><td>要</td></tr><tr><td>IPO</td><td>β 敏感 / 过拟合</td><td>成对</td><td>要</td></tr><tr><td>KTO</td><td>必须成对数据</td><td><strong>单条好/坏</strong></td><td>要</td></tr><tr><td>CPO</td><td>参考模型 + 正例概率下滑</td><td>成对</td><td>不要（均匀先验）</td></tr><tr><td>ORPO</td><td>参考模型 + 两段训练</td><td>成对</td><td>不要</td></tr><tr><td>SimPO</td><td>参考模型 + 长度污染</td><td>成对</td><td>不要</td></tr></table>
         </div>
-        <div class="step"><div class="step-title">Step 2：有 rule vs 没有 rule 的净效果</div>
-          <table><tr><th>情形</th><th>100 次危险调用漏网</th></tr><tr><td>无 rule（软约束 95% 照做）</td><td>100 × 5% = <strong>5</strong> 次（期望）</td></tr><tr><td>有 rule（确定性校验）</td><td><strong>0</strong> 次</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">复用第一张卡的数字：rule 把「约束」从采样概率（漏 5）变成确定性（漏 0）。</div>
-        </div>
-        <div class="step"><div class="step-title">Step 3：外壳上先装 rule、再装什么</div>
-          <table><tr><th>要装的东西</th><th>管什么</th><th>哪一课</th></tr><tr><td>rule（规则）</td><td>什么不能变</td><td>本课</td></tr><tr><td>skill（技能）</td><td>怎么做可复用</td><td>第 46 课</td></tr><tr><td>标准（MCP / Skills / A2A）</td><td>怎么跨平台</td><td>第 47 课</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">rule 是外壳上的第一件，后面再装 skill（能力沉淀）与标准（跨平台互通）。</div>
+        <div class="step"><div class="step-title">Step 2：按三个维度选</div>
+          <table><tr><th>你的情况</th><th>选哪个</th><th>理由</th></tr><tr><td>只有单条好/坏，没配对</td><td>KTO</td><td>本课六个变体里唯一不要配对的</td></tr><tr><td>显存紧，不想驻留参考模型</td><td>CPO / ORPO / SimPO</td><td>三者都删了 π_ref</td></tr><tr><td>怕 β 调不好、易过拟合</td><td>IPO</td><td>有界回归，达标即停</td></tr><tr><td>回答长短是干扰（如摘要/翻译）</td><td>SimPO</td><td>长度归一</td></tr></table>
+          <div class="step-desc">三个维度一填，答案基本确定——<strong>这就是"选型不看名字新不新，看诊断"。</strong></div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>rule 不是「给模型加更多话」，而是<strong>转移所有权</strong>——「什么不能变」从前在模型的采样里（会漂移、100 次漏 5），现在在 harness 的代码里（写死、漏 0）。这正是「外壳」的第一层含义：先把不能变的锁死，下一步再把能变的（怎么做）也沉淀成 skill，最后用标准让它跨平台即插即用。</p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>这一课可以压成三句话：<strong>DPO 有三个缺陷：β 敏感 / 要驻留参考模型 / chosen 概率可能下滑</strong>（长度偏差是 SimPO 另外指出的第四个）；<strong>五个变体各砍一个</strong>（IPO→β 敏感、KTO→配对数据、CPO→参考模型 + 正例下滑、ORPO→两段训练、SimPO→参考模型 + 长度）；<strong>选型看三问：数据配对吗、显存够吗、长度是干扰吗</strong>。<strong>下一个问题（第 46 课）：把 DPO 的"离线"也砍掉、回到在线探索，参考模型和 critic 一起删，会怎样？</strong></p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','45-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','45-6')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-45-6" class="llm-section"><button class="llm-btn" onclick="startChat('45-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="45-6"><div class="chat-toolbar"><button onclick="copyChat('45-6')">📋 复制对话</button><button onclick="clearChat('45-6')">🗑 清空</button><button onclick="stopLLM('45-6')" id="stop-btn-45-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('45-6')" id="regenerate-btn-45-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="45-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「rule 转移所有权」有疑问？比如「rule 和 skill 什么关系」「外壳是不是越装越重」？<br><br>告诉我你的 agent 现在最缺哪一层约束，我帮你判断该先补 rule 还是别的。</div></div><div class="chat-input-row"><textarea data-input="45-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('45-6')}" rows="1" placeholder="例如：rule 和上一课的 hook 什么关系？"></textarea><button onclick="sendLLM('45-6')">发送</button></div></div></div>
+      <div id="tab-ai-45-6" class="llm-section"><button class="llm-btn" onclick="startChat('45-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="45-6"><div class="chat-toolbar"><button onclick="copyChat('45-6')">📋 复制对话</button><button onclick="clearChat('45-6')">🗑 清空</button><button onclick="stopLLM('45-6')" id="stop-btn-45-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('45-6')" id="regen-btn-45-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="45-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对选型有疑问？比如"SimPO 是不是一定比 DPO 好？"<br><br>我会用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="45-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('45-6')}" rows="1" placeholder="例如：我的任务有配对数据但显存紧，选哪个？"></textarea><button onclick="sendLLM('45-6')">发送</button></div></div></div>
       <div id="tab-qna-45-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('45-6')">🔄 换一批</button></div><div class="qna-list" data-qna="45-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <div class="footer-nav">
-    <p style="font-size:14px;">第 45 课完成 · 下一课：第 46 课「Skill 技能」</p>
-    <a href="#" onclick="switchLesson(46);return false;">进入第 46 课：Skill 技能 →</a>　·　<a href="#" onclick="switchLesson(44);return false;">← 上一课：Harness 运行时</a>
+    <p style="font-size:14px;">第 45 课完成 · 下一课：第 46 课「在线与无参考优化」</p>
+    <a href="#" onclick="switchLesson(46);return false;">进入第 46 课：在线与无参考优化 →</a>　·　<a href="#" onclick="switchLesson(44);return false;">← 上一课：DPO</a>
   </div></div>

@@ -2,203 +2,173 @@
 
 
   <div class="lesson-intro">
-    <h2>第 47 课：标准生态</h2>
-    <p class="subtitle">第 23 课讲 MCP（连）、第 46 课讲 Agent Skills（会），这一课把这两条线接到同一张地图上，并补上最后一块——<strong>agent 之间怎么互相发现、互相委托</strong>（A2A 的「通」）。主线是<strong>这些能力怎么跨工具、跨平台「即插即用」</strong>：先从「多个 agent 各自为政、能力互相看不见」讲起，引出三个正交标准各管一维，再钻进 A2A 的 AgentCard「数字名片」看能力发现怎么落地，最后收口——<strong>标准不是越多越好，简单任务该直接写代码</strong>。</p>
+    <h2>第 47 课：推理强化</h2>
+    <p class="subtitle">上一课把偏好线的 critic 也删掉了，但"让回答更好听"这条线再优化，也解决不了一个更根本的问题：偏好模型是人排序练出来的，它学的是"讨喜"，不是"算对"。这一课换一条线——推理强化：用程序能验证的 0/1 对错当奖励，让模型自己长出"多想一想、自我检查"的能力，再回头处理"长思考里有多少是刷分虚胖"，最后回答一个要发布的模型怎么把"算对"和"好听"串起来。</p>
 
     <div class="lesson-goal">
       <div class="goal-label">🎯 学完这 6 步你将能够：</div>
-      <div class="goal-text">① 说清三个开放标准的正交地图：MCP 管「连」（工具/数据）、Agent Skills 管「会」（程序性知识）、A2A 管「通」（agent 间能力发现与委托）<br>② 讲清 A2A 的 AgentCard「数字名片」怎么让 agent 互相发现（`/.well-known/agent-card.json` + 3 种发现方式 + 3 种绑定）<br>③ 用「组合 vs 单标准」「标准 vs 直接代码」两笔账学会选型：简单任务别硬上三标准</div>
+      <div class="goal-text">① 说清为什么偏好信号训不了"算对"，必须换成 0/1 可验证对错<br>② 讲出 RLVR（可验证奖励强化学习）怎么用程序验证器替代奖励模型，R1-Zero 怎么用纯 RL 长出长思考<br>③ 说出 Dr.GRPO（GRPO Done Right，修正版分组相对策略优化）修正的长度/难度偏差，以及 VAPO 为什么重新请回价值网络<br>④ 用 R1 四阶段说明"推理 RL + 偏好对齐"怎么组合</div>
     </div>
 
     <div class="roadmap">
-      <div class="roadmap-title">🗺 本节推理链（6 步逻辑递进：从「互通为什么需要」到「选型收口」）</div>
+      <div class="roadmap-title">🗺 本节推理链（6 步：从"对错谁来判"到"两条线怎么组合"）</div>
       <div class="roadmap-flow">
-        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">多个 agent 各自为政，能力互相看不见，重复造轮子；要让它们「即插即用」，<strong>所以</strong>需要一套<b class="rn-key">互通标准</b>，而不是 N 个点对点连接器。</span></div>
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">偏好模型（reward model）学的是"讨喜"不是"正确"，<strong>因为</strong>它从没见过标准答案——<strong>因此</strong>"算得对不对"需要一个能客观判 0/1 的信号。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">既然「<b>互通标准</b>」要覆盖的不只一件事，<strong>所以</strong>要分层看——三个标准各管一维：<b class="rn-key">MCP 连 / Skills 会 / A2A 通</b>（正交不重叠）。</span></div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">答案有客观对错（数学、代码），<strong>所以</strong> 0/1 可以直接由程序验证器给出、不必训奖励模型——<strong>于是</strong>有了 RLVR（可验证奖励 + RL 优化，Tülu 3 原文用 PPO（近端策略优化））。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">既然「<b>MCP 连 / Skills 会 / A2A 通</b>」里，前两者前面课已讲、唯独「通」还缺细节，<strong>所以</strong>钻进 A2A 看 agent 怎么互相发现——<b class="rn-key">AgentCard 数字名片</b>。</span></div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">0/1 奖励只在最终答案、中间全无，<strong>要求</strong>模型自己探索出"多想一想"，<strong>于是</strong> R1-Zero 纯 RL（GRPO）就长出了长思考、反思与"啊哈时刻"。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">既然「<b>AgentCard 数字名片</b>」讲清了 A2A，三个标准就各管一维；但每多接一个都多一份实现与运维成本，<strong>所以</strong>接下来要回答「用几个」——<b class="rn-key">组合 vs 单标准</b>，按任务大小选。</span></div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">长思考里混着"刷分虚胖"：GRPO 梯度除以回答长度、除以组内标准差，<strong>因此</strong>长度偏差会改写激励方向——答对时偏好简短、答错时偏好冗长（错误回答被系统性地写长），<strong>于是</strong> Dr.GRPO 修掉这两个除法。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">既然「<b>组合 vs 单标准</b>」暗示标准有成本，<strong>所以</strong>要划清底线——<b class="rn-key">标准 vs 直接代码</b>：简单任务引入三标准（MCP/Skills/A2A）是负担。</span></div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">修了偏差，但"组内均值当 baseline"在超长 CoT 上估计不准，<strong>所以</strong>重新请回价值网络，<strong>于是</strong> VAPO 用 value-based 方法在长推理上反超 GRPO。</span></div>
         <div class="roadmap-arrow">↓</div>
-        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">既然「<b>标准 vs 直接代码</b>」划清了边界，<strong>所以</strong>收口——三个标准是「即插即用」的地基；下一步看四家 harness 各自怎么落地这些标准（<b class="rn-key">引第 48 课</b>）。</span></div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">推理 RL（GRPO）管"算对"、偏好对齐管"好听"，两件事要一起发布，<strong>因此</strong>按"先推理后偏好"组合——<strong>于是</strong> R1 四阶段把两条线串成一个完整配方。</span></div>
       </div>
     </div>
 
-    <div class="meta-tags"><span class="meta-tag">A2A</span><span class="meta-tag">AgentCard</span><span class="meta-tag">MCP</span><span class="meta-tag">Agent Skills</span><span class="meta-tag">标准生态</span><span class="meta-tag">互通</span></div>
+    <div class="meta-tags"><span class="meta-tag">Reasoning RL</span><span class="meta-tag">RLVR</span><span class="meta-tag">R1-Zero</span><span class="meta-tag">GRPO</span><span class="meta-tag">Dr.GRPO</span><span class="meta-tag">VAPO</span></div>
   </div>
 
   <!-- ============ CARD 1 ============ -->
   <div class="card" data-card="47-1">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">一个团队里有好几个 agent，各管一摊、各有各的工具，可它们互相看不到对方会什么。要让它们互相用上对方的能力，最省事的做法是什么？</div><div class="card-q-hint">提示：想一想有没有比「两两之间都单独接一根线」更省的做法。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">偏好模型能给一个回答打 0.9 高分，可这个回答的答案是错的——"算得对不对"这件事，到底该怎么训练？</div><div class="card-q-hint">提示：先想偏好模型（用人类排序练出来的）学到的是"人爱看哪个"还是"哪个对"；再想数学题、代码题有没有一个能"客观判对错"的裁判。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>当 agent 数量超过 1 个，「互通」（interoperability，两个系统能互相理解并调用对方的能力）就从可选项变成必答题。<strong>点对点连接</strong>（每个 agent 都要为其余每个 agent 单独写一个适配器，A→B、B→A 各一个）是直觉解法，但连接器数量随 agent 数<strong>平方增长</strong>——这正是「标准」存在的第一性理由：把「N 对 N」的网格坍缩成「每个 agent 只对接标准一次」。A2A（Agent2Agent）等开放协议就是干这个的。</div>
-      <div class="content-section"><p>前面几课把单个 agent 的「外壳」拆成 harness / rule / skill。这一课把视角拉到「很多个 agent」。</p><p><strong>因为</strong>每个 agent 的能力和工具都封在自己那一亩三分地里，别的 agent 不知道、也用不上。<strong>就像</strong>十个人各有各的充电器，手机型号不同、插口不一样，你要借电还得再买一个转接头；要是大家都用同一个插口，就一根线搞定。<strong>所以</strong>下面算「点对点 vs 统一标准」的账。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>偏好模型（reward model）</strong>是拿人类对回答的排序练出来的，它学到的是"讨喜"而非"正确"。DeepSeek-R1（DeepSeek-AI, arXiv:2501.12948, 2025）把这件事说透：推理训练干脆不用偏好模型，改用<strong>规则奖励</strong>直接判 0/1——论文给的理由是神经奖励模型在大规模 RL 中容易被奖励黑客（reward hacking），重训奖励模型又费资源、让流程变复杂。这是"偏好对齐"和"推理强化"分家的根因。</div>
+      <div class="content-section"><p>上一课（第 46 课）我们用 RLOO / GRPO 删掉了 critic，把在线 RL 的驻留模型压到最少（规则奖励且 β=0 时只剩策略一个）。但这条线再省，也绕不开一个更基本的问题：<strong>偏好模型判不了"算得对不对"。</strong></p><p>可以把这<strong>类比</strong>成两个评委：作文评委看文笔（偏好），数学老师看答案（对错）。一篇"文笔漂亮但答案错"的作文，文笔评委打高分、数学老师打零分——<strong>同一个分数混着打，只会两头都糊</strong>。所以"好听"和"算对"必须用两套不同的信号。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第一笔账：点对点连接 vs 统一标准</div>
-        <div class="step"><div class="step-title">Step 1：3 个 agent 各管一摊</div>
-          <table><tr><th>agent</th><th>能力</th><th>别人能看到吗</th></tr><tr><td>A</td><td>查订单</td><td>不能</td></tr><tr><td>B</td><td>查库存</td><td>不能</td></tr><tr><td>C</td><td>开发票</td><td>不能</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">3 个 agent、3 个能力，互相都看不见——要互通，就得让每个 agent 为其余每个 agent 各写一个适配器（A→B、B→A 各算一个）。</div>
+        <div class="label">🧮 偏好分 vs 对错分：同一个回答，两种分可能完全相反</div>
+        <div class="step"><div class="step-title">Step 1：两个回答，各打两种分</div>
+          <table><tr><th>回答</th><th>偏好分（讨喜）</th><th>对错分（0/1）</th></tr><tr><td>A：步骤工整、结论错</td><td>0.9</td><td>0</td></tr><tr><td>B：步骤潦草、结论对</td><td>0.4</td><td>1</td></tr></table>
         </div>
-        <div class="step"><div class="step-title">Step 2：点对点连接要几根线</div>
-          <table><tr><th>方式</th><th>算式</th><th>连接数</th></tr><tr><td>点对点</td><td>N×(N−1)</td><td>3×2=<strong>6 根</strong></td></tr><tr><td>统一标准</td><td>N×1</td><td><strong>3 根</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术：3 个 agent 每个都为另外 2 个各写一个单向适配器，要 N×(N−1)=3×2=6 个；大家都接到同一个标准上，只要 3 根。</div>
-        </div>
-        <div class="step"><div class="step-title">Step 3：agent 涨到 10 个会怎样</div>
-          <table><tr><th>agent 数</th><th>点对点</th><th>统一标准</th></tr><tr><td>3</td><td>6 根</td><td>3 根</td></tr><tr><td>10</td><td>10×9=<strong>90 根</strong></td><td><strong>10 根</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">点对点的连接数按 N² 增长：10 个 agent 要 90 根，统一标准只要 10 根——差 9 倍。</div>
+        <div class="step"><div class="step-title">Step 2：拿偏好分当奖励去训练，会发生什么</div>
+          <table><tr><th>被奖励的回答</th><th>偏好分</th><th>真实正确性</th><th>模型学到</th></tr><tr><td>A（工整但错）</td><td>0.9</td><td>错</td><td>越练越"像样"，正确率不动</td></tr><tr><td>B（潦草但对）</td><td>0.4</td><td>对</td><td>被打压</td></tr></table>
+          <div class="step-desc">偏好分 0.9 − 0.4 = 0.5，梯度会拼命推高 A、压低 B——<strong>可 A 的答案是错的。</strong>用偏好信号训推理，等于让"文笔"代替"对错"，模型格式练得越来越好、正确率原地踏步。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>没有互通标准，agent 之间是「点对点」的网——3 个要 6 根线、10 个要 90 根，随 N² 爆炸；有了标准，大家都对接同一个插座，3 个只要 3 根、10 个只要 10 根。这就是「标准」存在的第一性理由：把 N² 的网格坍缩成 N 条对标准线。</p></div>
+      <div class="highlight-box"><div class="label">🎯 留下什么问题</div><p>有偏好模型 → 只会"写得像样"；没有客观 0/1 → 永远学不会"算对"。<strong>下一个问题：0/1 这个"对/错"信号，谁能客观地给出来？</strong></p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','47-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','47-1')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-47-1" class="llm-section"><button class="llm-btn" onclick="startChat('47-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="47-1"><div class="chat-toolbar"><button onclick="copyChat('47-1')">📋 复制对话</button><button onclick="clearChat('47-1')">🗑 清空</button><button onclick="stopLLM('47-1')" id="stop-btn-47-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('47-1')" id="regenerate-btn-47-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="47-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「agent 之间怎么互通」有疑问？比如「为什么连接器会按平方增长」「标准为什么能省钱」？<br><br>告诉我你有几个 agent、各自会什么，我帮你算点对点和统一标准的差别。</div></div><div class="chat-input-row"><textarea data-input="47-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('47-1')}" rows="1" placeholder="例如：10 个 agent 点对点要几根线？"></textarea><button onclick="sendLLM('47-1')">发送</button></div></div></div>
+      <div id="tab-ai-47-1" class="llm-section"><button class="llm-btn" onclick="startChat('47-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="47-1"><div class="chat-toolbar"><button onclick="copyChat('47-1')">📋 复制对话</button><button onclick="clearChat('47-1')">🗑 清空</button><button onclick="stopLLM('47-1')" id="stop-btn-47-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('47-1')" id="regen-btn-47-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="47-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对"偏好分 vs 对错分"有疑问？比如"能不能把偏好分和 0/1 加在一起用？"<br><br>我会用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="47-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('47-1')}" rows="1" placeholder="例如：偏好模型为什么判不了对错？"></textarea><button onclick="sendLLM('47-1')">发送</button></div></div></div>
       <div id="tab-qna-47-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('47-1')">🔄 换一批</button></div><div class="qna-list" data-qna="47-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 2 ============ -->
   <div class="card" data-card="47-2">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">「互通」这件事能不能用一个标准全包了？还是说，它其实是几件不同的事，得用几个标准各管一件？</div><div class="card-q-hint">提示：回顾前两课各讲了一个什么标准、它管哪件事，再看看「互通」是不是只有一件事。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">偏好模型判不了对错，那 0/1 这个"对/错"信号，能不能不靠人、也不靠训练模型，直接由程序给出来？</div><div class="card-q-hint">提示：想数学题有没有标准答案、代码题有没有单元测试、证明题有没有形式化证明器；这些东西能不能自动判定"对"还是"错"。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>「互通」其实是三个正交的维度，各由一个开放标准管：<strong>MCP</strong>（Model Context Protocol，模型上下文协议，把工具/数据/context 连接进来的「连接层」标准，第 23 课已讲，Anthropic 2024-11 提出、2025-12 捐给 AAIF）、<strong>Agent Skills</strong>（程序性知识「怎么做」的「知识层」标准，第 46 课已讲，2026-10-22 捐给 AAIF）、<strong>A2A</strong>（Agent2Agent 协议，agent 之间能力发现与任务委托的「通信层」标准）。三者正交：一个管「连」、一个管「会」、一个管「通」，谁也替代不了谁。</div>
-      <div class="content-section"><p>上一张看到互通需要标准。这一张回答「要几个标准」——因为「互通」不是一件事，是三件。</p><p><strong>因为</strong>「连上工具」「知道怎么做」「让 agent 找 agent」是三种完全不同的需求。<strong>就像</strong>「插头标准」（连电）、「说明书」（会不会用）、「电话号码簿」（怎么找到对方）是三样东西，你不会用插头标准去找人。<strong>所以</strong>下面把三个维度各归一位。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>RLVR（Reinforcement Learning with Verifiable Rewards，可验证奖励的强化学习）</strong>由 Tülu 3（Lambert et al., arXiv:2411.15124, 2024）命名：把 RLHF 里的"学习到的奖励模型"换成一个<strong>确定性的验证器</strong>——一个 Python 函数，吃进 prompt 和回答，吐出二元奖励：对给 α（Tülu 3 取 α=10，本课按 1 归一示意）、错给 0，再用 PPO（近端策略优化）优化。Tülu 3 的 RLVR 只做了两个域：数学（符号等式比对答案）与精确指令跟随（IFEval 约束），合计约 3 万条 prompt；代码执行、定理证明被原文<strong>明确留作未来工作</strong>，不是 RLVR 定义的一部分。</div>
+      <div class="content-section"><p>上一张卡片看到偏好模型判不了对错。突破口在于：<strong>只要答案有客观对错，0/1 就不用"学"出来，可以直接"算"出来。</strong></p><p>可以把这<strong>类比</strong>成判卷机和评委的分工：数学题用判卷机（对/错一眼判定），作文用评委（偏好）。<strong>判卷机不要钱、不会累、还能无限出题</strong>——这就是推理强化的奖励为什么比偏好数据便宜得多。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第二笔账：三个标准各管一维</div>
-        <div class="step"><div class="step-title">Step 1：三个维度一张表</div>
-          <table><tr><th>维度</th><th>问什么</th><th>标准</th></tr><tr><td>连</td><td>能不能调这个工具/数据</td><td>MCP</td></tr><tr><td>会</td><td>会不会做这件事</td><td>Agent Skills</td></tr><tr><td>通</td><td>能不能找到并委托另一个 agent</td><td>A2A</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">连 / 会 / 通 三个正交维度，MCP / Skills / A2A 各管一位——三件不是一回事。</div>
+        <div class="label">🧮 RLVR：验证器怎么给出 0/1，以及一个 batch 的优势怎么算</div>
+        <div class="step"><div class="step-title">Step 1：三类验证器（Tülu 3 只用了前两类）</div>
+          <table><tr><th>任务</th><th>验证方式</th><th>奖励</th><th>Tülu 3 的 RLVR 用了吗</th></tr><tr><td>数学题</td><td>提取最终答案，与标准答案做符号等式比对</td><td>对 1 / 错 0</td><td>用（GSM8K / MATH）</td></tr><tr><td>精确指令跟随</td><td>检查回答是否满足给定格式约束（IFEval）</td><td>满足 1 / 否则 0</td><td>用（IFEval）</td></tr><tr><td>代码 / 定理证明</td><td>编译 + 跑单测 / 形式化证明器（如 Lean 4）</td><td>全过 1 / 否则 0</td><td>未用，原文列为 future work</td></tr></table>
         </div>
-        <div class="step"><div class="step-title">Step 2：各标准的「主体」是谁</div>
-          <table><tr><th>标准</th><th>连接谁和谁</th></tr><tr><td>MCP</td><td>agent ↔ 工具/数据</td></tr><tr><td>Agent Skills</td><td>agent ↔ 知识（怎么做）</td></tr><tr><td>A2A</td><td>agent ↔ agent</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">MCP 连的是「工具」、Skills 装的是「知识」、A2A 通的是「另一个 agent」——主体不同。</div>
-        </div>
-        <div class="step"><div class="step-title">Step 3：能不能用一个标准全包</div>
-          <table><tr><th>做法</th><th>后果</th></tr><tr><td>一个标准全包</td><td>三个维度挤一起、又大又僵</td></tr><tr><td>三个标准分工</td><td>各管一维、可单独替换</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">一个标准包三件事（连+会+通=3）会「又大又僵」；三个标准正交，缺哪个补哪个、坏哪个换哪个。</div>
+        <div class="step"><div class="step-title">Step 2：一个 batch 的 0/1 奖励 → 优势（r − 组均值）</div>
+          <table><tr><th>回答</th><th>验证器奖励 r</th><th>基线（均值）</th><th>优势 = r − 均值</th></tr><tr><td>1</td><td>1</td><td>0.667</td><td>+0.333</td></tr><tr><td>2</td><td>0</td><td>0.667</td><td>−0.667</td></tr><tr><td>3</td><td>1</td><td>0.667</td><td>+0.333</td></tr></table>
+          <div class="step-desc">均值 = (1+0+1) ÷ 3 = 2/3 ≈ 0.667。这里用"奖励 − 组均值"讲清优势的方向和量级（这是 GRPO 式的简化口径；Tülu 3 实际用 PPO，value model 由通用奖励模型初始化）。<strong>奖励客观、可复现；但题目本身要带可验证答案、数量有限，能大量增加的是对同一批题目的采样次数，不是凭空的"无限合成"。</strong></div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>互通不是一件事，是三件——连（MCP）、会（Skills）、通（A2A），三个正交标准各管一维。要是硬用一个标准全包，三个维度挤在一起会又大又僵、改一处动全身；分成三个，各管一维、可单独替换，这才符合「正交设计」的第一性原理。</p></div>
+      <div class="highlight-box"><div class="label">🎯 留下什么问题</div><p>有可验证答案 → 0/1 奖励客观、可复现；没有可验证答案 → 只能退回偏好。<strong>下一个问题：0/1 只落在"最终答案"这一下，中间过程全无奖励——模型凭什么学会"多思考几步"？</strong></p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','47-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','47-2')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-47-2" class="llm-section"><button class="llm-btn" onclick="startChat('47-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="47-2"><div class="chat-toolbar"><button onclick="copyChat('47-2')">📋 复制对话</button><button onclick="clearChat('47-2')">🗑 清空</button><button onclick="stopLLM('47-2')" id="stop-btn-47-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('47-2')" id="regenerate-btn-47-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="47-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「三标准各管一维」有疑问？比如「MCP 和 A2A 会不会重叠」「为什么不能一个标准全包」？<br><br>告诉我你现在的需求是「连工具」「沉淀流程」还是「让 agent 找 agent」，我帮你定位该用哪个标准。</div></div><div class="chat-input-row"><textarea data-input="47-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('47-2')}" rows="1" placeholder="例如：MCP 和 A2A 各管什么？"></textarea><button onclick="sendLLM('47-2')">发送</button></div></div></div>
+      <div id="tab-ai-47-2" class="llm-section"><button class="llm-btn" onclick="startChat('47-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="47-2"><div class="chat-toolbar"><button onclick="copyChat('47-2')">📋 复制对话</button><button onclick="clearChat('47-2')">🗑 清空</button><button onclick="stopLLM('47-2')" id="stop-btn-47-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('47-2')" id="regen-btn-47-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="47-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 RLVR 的验证器有疑问？比如"代码题只判编译通过算不算对？"<br><br>我会用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="47-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('47-2')}" rows="1" placeholder="例如：REINFORCE 的优势怎么算？"></textarea><button onclick="sendLLM('47-2')">发送</button></div></div></div>
       <div id="tab-qna-47-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('47-2')">🔄 换一批</button></div><div class="qna-list" data-qna="47-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 3 ============ -->
   <div class="card" data-card="47-3">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">三个标准里，「连」（MCP）和「会」（Skills）前面都讲过了，唯独「通」（A2A）还缺细节。一个 agent 到底怎么「发现」另一个 agent 会什么、并把它请来干活？</div><div class="card-q-hint">提示：想委托别人干活，得先知道它的什么信息？这信息放在哪个固定位置，能让别人按规矩找到？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">只给"最终答案对不对"这一下奖励、中间过程全不给，模型凭什么学会"多想一想、自我检查"？</div><div class="card-q-hint">提示：想"稀疏奖励"——如果只有最后一步有奖励，模型为了拿到那 1 分，会自己探索出什么中间行为？没人教它"要检查"的时候，它会不会自己学会？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div><strong>A2A</strong>（Agent2Agent 协议，Google 发起、已捐给 Linux Foundation、现为 AAIF 旗下 Growth Stage 项目、Apache 2.0 许可，v1.0 于 2026 年 3 月发布）管 agent 之间的能力发现与任务委托。它的核心机制是 <strong>AgentCard</strong>——一张放在 `/.well-known/agent-card.json` 这个固定路径上的 JSON「数字名片」，写清「我是谁、会什么、怎么连、能做什么」；客户端有三种方式找到它（well-known 路径、注册表/目录、直接配置），找到后可用三种绑定通信（JSON-RPC 2.0 / gRPC / HTTP+JSON/REST）。</div>
-      <div class="content-section"><p>上一张把「通」归给了 A2A。这一张钻进 A2A 的核心——agent 怎么「发现」彼此。</p><p><strong>因为</strong>一个 agent 想委托另一个 agent，得先知道它「会什么、怎么联系」。<strong>就像</strong>你想找人帮你修电脑，得先有一张写着「我会修电脑、电话是 xxx」的名片，照名片打过去。<strong>所以</strong>下面拆 AgentCard 这张「数字名片」。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>DeepSeek-R1-Zero（DeepSeek-AI, arXiv:2501.12948, 2025）</strong>证明了一件事：跳过 SFT（监督微调），直接从基座模型 + 规则奖励（准确率 + 格式）用 GRPO 训练，模型能<strong>自己长出</strong>长思考、反思、自我验证——论文里最著名的是 "aha moment"（啊哈时刻）：模型中途停下来"重新评估自己最初的方法"，像人一样意识到走错路。</div>
+      <div class="content-section"><p>上一张卡片得到的是稀疏的 0/1 奖励——它只落在最终答案。R1-Zero 的惊人之处在于：<strong>中间不给任何奖励，模型反而自己长出了"多想一想"。</strong></p><p>可以把这<strong>类比</strong>成闭卷考试：最后只按答案给分，中间过程没人打草稿分，但学生为了拿分只能自己多打草稿、反复检查——<strong>没人教他"要检查"，是稀疏奖励把他逼出来的</strong>。这个自发行为在论文里叫<strong>反思 / 自我验证（self-reflection / self-verification）</strong>。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第三笔账：AgentCard 数字名片怎么发现</div>
-        <div class="step"><div class="step-title">Step 1：AgentCard 长什么样（一张表）</div>
-          <table><tr><th>字段</th><th>写什么</th></tr><tr><td>name</td><td>我是谁</td></tr><tr><td>description</td><td>我会什么</td></tr><tr><td>skills</td><td>我能做哪些任务（任务列表）</td></tr><tr><td>capabilities</td><td>协议可选项开关：streaming、pushNotifications、extendedAgentCard</td></tr><tr><td>supportedInterfaces（含 url 与绑定）</td><td>怎么联系我</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">AgentCard 就是 agent 的「数字名片」：4 类字段说清「身份 / 能力 / 联系方式」。</div>
+        <div class="label">🧮 R1-Zero 的成绩：AIME 大幅涨 + 回答越来越长</div>
+        <div class="step"><div class="step-title">Step 1：AIME 2024 的 pass@1（一次采样做对的比例）</div>
+          <table><tr><th>模型</th><th>AIME 2024 pass@1</th></tr><tr><td>基座（DeepSeek-V3-Base）</td><td>15.6%</td></tr><tr><td>R1-Zero（纯 RL）</td><td>71.0%（arXiv v1 口径；v2 已更新为 77.9%）</td></tr><tr><td>提升</td><td>71.0 − 15.6 = +55.4 个百分点（v2：77.9 − 15.6 = +62.3）</td></tr></table>
         </div>
-        <div class="step"><div class="step-title">Step 2：三种发现方式</div>
-          <table><tr><th>方式</th><th>怎么找</th></tr><tr><td>well-known 路径</td><td>固定 URL 拉 `/agent-card.json`</td></tr><tr><td>注册表/目录</td><td>查一个收录 agent 的目录</td></tr><tr><td>直接配置</td><td>预先写好名片 URL</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">三种发现方式：1 条固定路径 + 1 个目录 + 1 份预配置 = 3 种。</div>
-        </div>
-        <div class="step"><div class="step-title">Step 3：三种绑定方式</div>
-          <table><tr><th>绑定</th><th>通信协议</th></tr><tr><td>JSON-RPC 2.0</td><td>JSON 远程调用</td></tr><tr><td>gRPC</td><td>高性能二进制</td></tr><tr><td>HTTP+JSON/REST</td><td>纯 HTTP 传 JSON</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">找到之后用 3 种绑定之一通信：JSON-RPC 2.0 / gRPC / HTTP+JSON/REST——共 3 种。</div>
+        <div class="step"><div class="step-title">Step 2：平均回答长度随训练一路变长</div>
+          <table><tr><th>训练阶段</th><th>平均回答长度</th></tr><tr><td>开始</td><td>约几百 token</td></tr><tr><td>结束</td><td>数千 token（约 10 倍，示意）</td></tr></table>
+          <div class="step-desc">71.0 ÷ 15.6 ≈ 4.55 倍（按 arXiv v2 的 77.9% 则为 4.99 倍），而且这是"纯 RL、没做任何 SFT"的成绩。长度从几百 token 涨到几千 token，是因为模型学会了<strong>给难题分配更多思考时间</strong>——这正是"啊哈时刻"的外在表现。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>A2A 的「通」靠 AgentCard 这张数字名片落地——放在固定路径 `/.well-known/agent-card.json`，3 种方式发现、3 种绑定通信。没有它，agent 之间互相「看不见」；有了它，一个 agent 能像翻电话号码簿一样发现另一个 agent 会什么、并把它请来干活，这就是「即插即用」里「发现」这一环。</p></div>
+      <div class="highlight-box"><div class="label">🎯 留下什么问题</div><p>有纯 RL → 长出长思考与"啊哈时刻"；没有 SFT → 可读性差（中英文混用、格式乱）。<strong>下一个问题：这些长度增长里，有多少是"真思考"，有多少是 GRPO 的偏差让它"越长越占便宜"？</strong></p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','47-3')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','47-3')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-47-3" class="llm-section"><button class="llm-btn" onclick="startChat('47-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="47-3"><div class="chat-toolbar"><button onclick="copyChat('47-3')">📋 复制对话</button><button onclick="clearChat('47-3')">🗑 清空</button><button onclick="stopLLM('47-3')" id="stop-btn-47-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('47-3')" id="regenerate-btn-47-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="47-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 A2A / AgentCard 有疑问？比如「AgentCard 放在哪」「三种绑定怎么选」？<br><br>告诉我你的 agent 需要被别的 agent 发现吗？我帮你理清要不要上 A2A。</div></div><div class="chat-input-row"><textarea data-input="47-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('47-3')}" rows="1" placeholder="例如：AgentCard 放在哪个路径？"></textarea><button onclick="sendLLM('47-3')">发送</button></div></div></div>
+      <div id="tab-ai-47-3" class="llm-section"><button class="llm-btn" onclick="startChat('47-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="47-3"><div class="chat-toolbar"><button onclick="copyChat('47-3')">📋 复制对话</button><button onclick="clearChat('47-3')">🗑 清空</button><button onclick="stopLLM('47-3')" id="stop-btn-47-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('47-3')" id="regen-btn-47-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="47-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对"啊哈时刻"有疑问？比如"它真是模型自己冒出来的，不是模板吗？"<br><br>我会用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="47-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('47-3')}" rows="1" placeholder="例如：纯 RL 为什么能长出思考？"></textarea><button onclick="sendLLM('47-3')">发送</button></div></div></div>
       <div id="tab-qna-47-3" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('47-3')">🔄 换一批</button></div><div class="qna-list" data-qna="47-3"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 4 ============ -->
   <div class="card" data-card="47-4">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">三个标准都摆出来了，可你的任务有大有小——什么时候得把三个标准全用上，什么时候只用一个就够？</div><div class="card-q-hint">提示：先看你的任务里，出现了「要连工具」「要沉淀流程」「要让 agent 找 agent」里的哪几件。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">R1-Zero 的"长思考"里，有多少是真正的推理，有多少只是 GRPO 的偏差让它"越长越占便宜"？</div><div class="card-q-hint">提示：回想 GRPO 的梯度公式——它除以了回答长度、组内标准差。这些除法会不会让"把答案写长"这件事本身被奖励，而不是"想得更对"被奖励？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>三个标准是<strong>按需组合</strong>的，不是「要么全上、要么不上」。判断依据是任务里实际出现哪几个维度：只连一个工具 → 只要 MCP；要把一套「怎么做」沉淀复用 → 加 Agent Skills；要让多个 agent 互相委托 → 再加 A2A。这是「最小必要标准」原则——用最少的协议解决当前问题，复杂度随需求涨，而不是一上来就上全套。</div>
-      <div class="content-section"><p>上一张讲清了 A2A。这一张回到选型：三个标准该用几个。</p><p><strong>因为</strong>标准不是免费的——每多一个协议，就多一份实现和运维成本。<strong>就像</strong>你修个台灯只用一个螺丝刀，不会把整个工具箱都搬出来；可要修一整套电路，才需要那套齐全的家伙。<strong>所以</strong>下面按「任务里出现几个维度」来配标准。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>Dr.GRPO（Liu et al., arXiv:2503.20783, 2025）</strong>《Understanding R1-Zero-Like Training: A Critical Perspective》指出 GRPO 有两个偏差：<strong>response-level length bias</strong>（长度偏差，因梯度除以回答长度 |oᵢ|）和 <strong>question-level difficulty bias</strong>（难度偏差，因除以组内标准差）。它还发现"啊哈时刻"在基座模型里其实早已存在，并非纯 RL 凭空造出。</div>
+      <div class="content-section"><p>上一张卡片看到 R1-Zero 的回答越训越长。Dr.GRPO 泼了盆冷水：<strong>这里面混着"刷分虚胖"——GRPO 除以回答长度，把长度的激励方向改写了。</strong></p><p>可以把这<strong>类比</strong>成"按写满卷面给分"：如果评分公式对"写得多"有隐含加成，学生在没把握时就会把答案写长——<strong>答错时长度成了免责项，而不是"想得对"的证据</strong>。Dr.GRPO 干的事，就是把这些不该有的奖励项从公式里抠掉。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第四笔账：按任务配几个标准</div>
-        <div class="step"><div class="step-title">Step 1：三种典型任务</div>
-          <table><tr><th>任务</th><th>连工具</th><th>沉淀流程</th><th>agent 互委托</th></tr><tr><td>每天反复查天气</td><td>要</td><td>不要</td><td>不要</td></tr><tr><td>标准化部署流程</td><td>要</td><td>要</td><td>不要</td></tr><tr><td>多 agent 协同客服</td><td>要</td><td>要</td><td>要</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">三种任务分别命中 1、2、3 个维度——标准数跟着维度走，不是越多越好。</div>
+        <div class="label">🧮 GRPO 的两个偏差，以及 Dr.GRPO 怎么修</div>
+        <div class="step"><div class="step-title">Step 1：长度偏差——梯度被回答长度 |oᵢ| 除</div>
+          <table><tr><th>回答</th><th>长度 |oᵢ|</th><th>相对梯度 ∝ 1/|oᵢ|</th><th>后果</th></tr><tr><td>正确 · 短</td><td>20 token</td><td>1/20 = 0.05</td><td>短答案梯度更大 → 正确时偏好简短</td></tr><tr><td>正确 · 长</td><td>100 token</td><td>1/100 = 0.01</td><td>被相对压制</td></tr></table>
         </div>
-        <div class="step"><div class="step-title">Step 2：对应要几个标准</div>
-          <table><tr><th>任务</th><th>需要的标准</th><th>几个</th></tr><tr><td>每天反复查天气</td><td>MCP</td><td>1 个</td></tr><tr><td>临时查一次天气（<strong>不上标准</strong>）</td><td>直接调 API</td><td>0 个</td></tr><tr><td>标准化部署</td><td>MCP + Skills</td><td>2 个</td></tr><tr><td>多 agent 客服</td><td>MCP + Skills + A2A</td><td>3 个</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">只连工具 → 1 个；要复用流程 → 2 个；要 agent 互委托 → 3 个。1→2→3 逐级加。</div>
-        </div>
-        <div class="step"><div class="step-title">Step 3：标准数 = 任务维度数</div>
-          <table><tr><th>维度出现几个</th><th>就上几个标准</th></tr><tr><td>1 个</td><td>1 个标准</td></tr><tr><td>3 个</td><td>3 个标准</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">公式：标准数 = 任务里实际出现的维度数——出现几个用几个，一个都不多上。</div>
+        <div class="step"><div class="step-title">Step 2：难度偏差 + 修正方向</div>
+          <table><tr><th>偏差来源</th><th>GRPO 原式</th><th>Dr.GRPO 做法</th></tr><tr><td>长度偏差</td><td>优势 ÷ |oᵢ|</td><td>去掉除以长度</td></tr><tr><td>难度偏差</td><td>中心化奖励 ÷ std(组)</td><td>去掉除以标准差</td></tr></table>
+          <div class="step-desc">1/20 ÷ 1/100 = 5 倍——同样"答对"，20 token 的回答梯度是 100 token 的 5 倍，模型就被推着"能短则短"；反过来，答错的回答里，越长的被惩罚得越轻，又诱导"错了就把话写长"。<strong>Dr.GRPO 把这两个除法去掉，长度就不再是隐藏的得分项。</strong></div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>三个标准是「按需组合」，不是「要么全上」——标准数 = 任务里实际出现的维度数：<strong>长期反复用</strong>的才值得连工具；<strong>一次性、不跨边界</strong>的任务直接调 API，一个标准都不用上。硬给「每天查天气」上全套三标准，等于为 1 个简单动作背上 3 份协议成本——这正是下一张卡要划的底线。</p></div>
+      <div class="highlight-box"><div class="label">🎯 留下什么问题</div><p>有偏差 → 答对时被压短、答错时被拉长（错误回答的长度被系统性放大），长度增长≠推理变强；去掉偏差 → 长度的激励方向不再被扭曲。<strong>下一个问题：GRPO 为了省显存用"组内均值"当 baseline、没训 critic——在越来越长的推理链上，这个省出来的代价是什么？</strong></p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','47-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','47-4')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-47-4" class="llm-section"><button class="llm-btn" onclick="startChat('47-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="47-4"><div class="chat-toolbar"><button onclick="copyChat('47-4')">📋 复制对话</button><button onclick="clearChat('47-4')">🗑 清空</button><button onclick="stopLLM('47-4')" id="stop-btn-47-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('47-4')" id="regenerate-btn-47-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="47-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「该用几个标准」有疑问？比如「我的任务到底命中几个维度」？<br><br>告诉我你的任务要「连工具 / 沉淀流程 / agent 互委托」里的哪几件，我帮你配标准。</div></div><div class="chat-input-row"><textarea data-input="47-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('47-4')}" rows="1" placeholder="例如：多 agent 客服要几个标准？"></textarea><button onclick="sendLLM('47-4')">发送</button></div></div></div>
+      <div id="tab-ai-47-4" class="llm-section"><button class="llm-btn" onclick="startChat('47-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="47-4"><div class="chat-toolbar"><button onclick="copyChat('47-4')">📋 复制对话</button><button onclick="clearChat('47-4')">🗑 清空</button><button onclick="stopLLM('47-4')" id="stop-btn-47-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('47-4')" id="regen-btn-47-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="47-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 Dr.GRPO 的偏差有疑问？比如"难度偏差具体怎么坑人？"<br><br>我会用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="47-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('47-4')}" rows="1" placeholder="例如：长度偏差是怎么算出来的？"></textarea><button onclick="sendLLM('47-4')">发送</button></div></div></div>
       <div id="tab-qna-47-4" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('47-4')">🔄 换一批</button></div><div class="qna-list" data-qna="47-4"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 5 ============ -->
   <div class="card" data-card="47-5">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">既然标准有成本，那什么情况下干脆一个标准都不用、直接写代码就完了？「上标准」和「直接写代码」的分界线在哪？</div><div class="card-q-hint">提示：想一想这件事这辈子做几次、要不要给别人用。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">GRPO 为了省显存，用"组内均值"当 baseline、砍掉了 critic——在越来越长的推理链上，这个省出来的代价是什么？</div><div class="card-q-hint">提示：想"组内均值"能不能准确估计"这条回答值多少"；当组内方差很大、回答又很长时，拿一个平均值当基线还准不准。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>标准（MCP / Agent Skills / A2A 这三个开放标准）解决的是「跨边界、反复发生」的问题，代价是「多一层抽象」。当任务是<strong>一次性</strong>、<strong>单方</strong>、<strong>内部</strong>时，这层抽象纯属负担——直接写代码更快、更清晰。判断口诀：**复用次数 N 和边界数 B 决定值不值得上标准**——一次性（N=1）且不跨边界（B=1）的任务，直接写代码；跨团队、反复用（N 大）的任务，才值得为标准付抽象成本。</div>
-      <div class="content-section"><p>上一张说「按需组合」，这一张问更极端的问题：什么时候一个都不用。</p><p><strong>因为</strong>标准 = 多一层抽象，抽象本身要付成本。<strong>就像</strong>你写张便条提醒自己「明天交房租」，不会为此去注册一套日历同步协议——写一行字就完了。<strong>所以</strong>下面算「复用次数」这笔账。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>VAPO（ByteDance Seed, arXiv:2504.05118, 2025，全称 Value-model-based Augmented Proximal Policy Optimization）</strong>反过来把价值网络（critic）请回来：在 Qwen 32B 上 AIME 2024 拿到 <strong>60.4 分</strong>。核心技巧是 <strong>Decoupled GAE</strong>（价值网络用 λ=1.0 学回报，策略用另一套 λ 算优势）+ <strong>长度自适应</strong> λ_policy = 1 − 1/(α·l)。</div>
+      <div class="content-section"><p>上一张卡片 Dr.GRPO 修了偏差，但没动"组内均值当 baseline"这个结构。VAPO 的论点是：<strong>在超长 CoT 上，组内均值估计不准，还得把价值网络请回来。</strong></p><p>可以把这<strong>类比</strong>成用班级平均分当"你的成绩"：班里有人 100 分、有人 20 分，平均分对个体几乎没意义——<strong>你还需要一个"个体估值"</strong>。这个个体估值，在 RL 里就是<strong>价值网络（value network / critic）</strong>，VAPO 把它重新加了回来。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第五笔账：标准 vs 直接写代码</div>
-        <div class="step"><div class="step-title">Step 1：一次性任务直接写代码</div>
-          <table><tr><th>任务</th><th>复用次数</th><th>做法</th></tr><tr><td>临时取一次数</td><td>1 次</td><td>写死代码</td></tr><tr><td>长期反复的接口</td><td>100 次</td><td>上标准</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">一次性任务写死代码最省；只有反复用的才值得为标准付抽象成本。</div>
+        <div class="label">🧮 VAPO：组内均值 vs 价值网络，以及长度自适应的 λ</div>
+        <div class="step"><div class="step-title">Step 1：baseline 的两种选择</div>
+          <table><tr><th>方法</th><th>baseline 用什么</th><th>在长 CoT 上的问题</th></tr><tr><td>GRPO</td><td>组内均值（不训 critic）</td><td>组内方差大时估计漂、噪声大</td></tr><tr><td>VAPO</td><td>价值网络（重训 critic）</td><td>更稳，但多一份显存</td></tr></table>
         </div>
-        <div class="step"><div class="step-title">Step 2：抽象成本 vs 复用收益</div>
-          <table><tr><th>情形</th><th>抽象成本</th><th>复用收益</th></tr><tr><td>N=1 次</td><td>接标准花 100</td><td>省 0（只用 1 次）</td></tr><tr><td>N=100 次</td><td>接标准花 100</td><td>省 100×10=<strong>1000</strong></td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">算术（示意值）：接一次标准花固定成本 100；复用 1 次省 0、复用 100 次省 1000——N 越大越划算。</div>
-        </div>
-        <div class="step"><div class="step-title">Step 3：分界判据</div>
-          <table><tr><th>判据</th><th>直接代码</th><th>上标准</th></tr><tr><td>复用次数</td><td>N=1</td><td>N 大</td></tr><tr><td>跨边界吗</td><td>不跨（内部）</td><td>跨团队/平台</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">分界：一次性 + 不跨边界 → 直接代码；反复 + 跨边界 → 上标准。</div>
+        <div class="step"><div class="step-title">Step 2：长度自适应 λ_policy = 1 − 1/(α·l)，取 α=0.05</div>
+          <table><tr><th>序列长度 l</th><th>1/(α·l)</th><th>λ_policy</th></tr><tr><td>100 token</td><td>1/5 = 0.2</td><td>0.80</td></tr><tr><td>500 token</td><td>1/25 = 0.04</td><td>0.96</td></tr><tr><td>1000 token</td><td>1/50 = 0.02</td><td>0.98</td></tr></table>
+          <div class="step-desc">链越长，λ 越接近 1——<strong>长序列更多看真实回报、少靠估计</strong>。这套组合让 VAPO 在 Qwen 32B 上把 AIME 2024 做到 60.4 分，在相同设置下反超 GRPO。代价：critic 回来了，显存账单也回来了。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>标准解决「跨边界、反复发生」，代价是「多一层抽象」。一次性、单方、内部的任务，直接写代码更省（接标准花 100、只复用 1 次省 0）；跨团队、反复用的任务才值得付抽象成本（复用 100 次省 1000）。硬给「临时取一次数」上标准，是为一次性的活背上长期的协议负担。</p></div>
+      <div class="highlight-box"><div class="label">🎯 留下什么问题</div><p>有价值网络 → 长链上优势估计更准，AIME 反超；只用组内均值 → 长 CoT 上方差大、估计漂。<strong>最后一个问题：推理 RL 管"算对"、偏好对齐管"好听"，一个要发布的模型怎么把这两条线串起来？</strong></p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','47-5')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','47-5')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-47-5" class="llm-section"><button class="llm-btn" onclick="startChat('47-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="47-5"><div class="chat-toolbar"><button onclick="copyChat('47-5')">📋 复制对话</button><button onclick="clearChat('47-5')">🗑 清空</button><button onclick="stopLLM('47-5')" id="stop-btn-47-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('47-5')" id="regenerate-btn-47-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="47-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「标准 vs 直接代码」有疑问？比如「什么任务不该上标准」「抽象成本怎么估」？<br><br>告诉我你的任务是做一次还是反复做、跨不跨团队，我帮你判断该不该上标准。</div></div><div class="chat-input-row"><textarea data-input="47-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('47-5')}" rows="1" placeholder="例如：一次性任务要上标准吗？"></textarea><button onclick="sendLLM('47-5')">发送</button></div></div></div>
+      <div id="tab-ai-47-5" class="llm-section"><button class="llm-btn" onclick="startChat('47-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="47-5"><div class="chat-toolbar"><button onclick="copyChat('47-5')">📋 复制对话</button><button onclick="clearChat('47-5')">🗑 清空</button><button onclick="stopLLM('47-5')" id="stop-btn-47-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('47-5')" id="regen-btn-47-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="47-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 VAPO 有疑问？比如"critic 不是已经被 GRPO 删了吗，为什么又请回来？"<br><br>我会用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="47-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('47-5')}" rows="1" placeholder="例如：λ 随长度变大有什么用？"></textarea><button onclick="sendLLM('47-5')">发送</button></div></div></div>
       <div id="tab-qna-47-5" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('47-5')">🔄 换一批</button></div><div class="qna-list" data-qna="47-5"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <!-- ============ CARD 6 ============ -->
   <div class="card" data-card="47-6">
-    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">把前面五张合起来，这套「标准生态」给了我们什么？它又是怎么落到具体的一家 harness（运行时）里、变成能跑的东西的？</div><div class="card-q-hint">提示：标准是「通用图纸」，harness 是「具体造出来的机器」。同一张图纸，四家造出来的机器会一样吗？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">推理 RL 让模型"算得对"、偏好对齐让模型"答得好听"——一个要发布的模型，怎么把这两条线串起来？</div><div class="card-q-hint">提示：想 DeepSeek-R1 正式版不是纯 RL——它先做了什么、RL 之后又做了什么；再想这两段的先后顺序换成相反的，还成不成立（对比第 48 课的 Tülu 3）。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
     <div class="card-a">
-      <div class="card-bg"><div class="bg-label">知识背景</div>三个开放标准（MCP / Agent Skills / A2A）共同构成 agent 的「标准生态」——它们解决的是<strong>跨工具、跨平台</strong>的通用层，但不解决「一个 agent 具体怎么被编排、怎么跑」。后者是 <strong>harness</strong>（运行时，第 44 课已讲）的职责。四家主流的 harness——Claude Code、OpenAI Agents SDK、Google ADK、LangGraph——各自用不同的<strong>设计哲学</strong>去落地同一套标准，这正是第 48 课的主题。</div>
-      <div class="content-section"><p>前面五张把「互通 → 三标准 → A2A → 组合 → 边界」走完。这一张收口，并把线索交给下一课。</p><p><strong>因为</strong>标准是「通用图纸」，只定义「接口长什么样」；要让 agent 真跑起来，还得有台「机器」把它造出来。<strong>就像</strong>USB 标准只规定插口形状，但苹果和戴尔的电脑内部怎么布线、各用各的。<strong>所以</strong>下面把「标准层」和「harness 层」分开，并预告四家怎么落地。</p></div>
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>DeepSeek-R1 正式版（DeepSeek-AI, arXiv:2501.12948, 2025）</strong>走四阶段：①冷启动 SFT（几千条高质量 CoT）→ ②推理 RL（R1-Zero 的规则奖励 + 语言一致性奖励）→ ③拒绝采样 + SFT（约 60 万条推理 + 约 20 万条非推理）→ ④全场景 RL（规则奖励 + 偏好奖励混合）。它解决了 R1-Zero 的可读性问题。</div>
+      <div class="content-section"><p>上一张卡片把推理 RL 做稳了。但"算对"不等于"好听"——<strong>一个要发布的模型两样都要，靠的是"分阶段串起来"，而不是一个混合奖励通吃。</strong></p><p>可以把这<strong>类比</strong>成数学天才 + 语文老师：<strong>R1 选择先让数学天才把题算对（推理 RL），再让语文老师把表达打磨顺（偏好对齐）</strong>。这是 R1 的配方选择，不是唯一可行顺序——第 48 课会看到 Tülu 3 就是先把偏好（用 DPO，即直接偏好优化）做完、再上 RLVR。</p></div>
       <div class="calc-block">
-        <div class="label">🧮 第六笔账：标准生态的位置</div>
-        <div class="step"><div class="step-title">Step 1：标准层 vs harness 层</div>
-          <table><tr><th>层</th><th>管什么</th><th>谁定义</th></tr><tr><td>标准层</td><td>接口/格式（通用）</td><td>MCP/Skills/A2A</td></tr><tr><td>harness 层</td><td>编排/运行（具体）</td><td>各家框架</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">标准层定「接口长什么样」、harness 层定「怎么编排运行」——两层分工。</div>
+        <div class="label">🧮 R1 四阶段：推理 RL 与偏好对齐的组合顺序</div>
+        <div class="step"><div class="step-title">Step 1：四个阶段各干什么</div>
+          <table><tr><th>阶段</th><th>做法</th><th>解决什么</th></tr><tr><td>① 冷启动 SFT</td><td>几千条高质量 CoT 示范</td><td>给个"会思考"的起点（可读性）</td></tr><tr><td>② 推理 RL</td><td>规则奖励（准确率）+ 语言一致性奖励</td><td>把"算对"逼出来</td></tr><tr><td>③ 拒绝采样 + SFT</td><td>采样高分回答再 SFT</td><td>把 RL 成果固化成数据</td></tr><tr><td>④ 全场景 RL</td><td>规则奖励 + 偏好奖励</td><td>补"好听"与"有用"</td></tr></table>
         </div>
-        <div class="step"><div class="step-title">Step 2：三标准一张总表</div>
-          <table><tr><th>标准</th><th>管什么</th><th>给出</th></tr><tr><td>MCP</td><td>连</td><td>工具/数据/context 接口</td></tr><tr><td>Agent Skills</td><td>会</td><td>程序性知识格式</td></tr><tr><td>A2A</td><td>通</td><td>agent 发现/委托</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">连 / 会 / 通 三个标准，给出「接口 / 知识 / 发现」三样通用件。</div>
-        </div>
-        <div class="step"><div class="step-title">Step 3：四家 harness 各自落地（引 48 课）</div>
-          <table><tr><th>harness</th><th>设计哲学（预告）</th></tr><tr><td>Claude Code</td><td>context-first</td></tr><tr><td>OpenAI Agents SDK</td><td>agent-first</td></tr><tr><td>Google ADK</td><td>runtime-first</td></tr><tr><td>LangGraph</td><td>state-first</td></tr></table>
-          <div class="step-desc" style="margin-top:4px;">同一套标准，四家 harness 各用一种设计哲学去落地——共 4 种，下堂课展开。</div>
+        <div class="step"><div class="step-title">Step 2：第 ③ 阶段的数据账</div>
+          <table><tr><th>数据</th><th>条数</th><th>占比</th></tr><tr><td>推理数据（拒绝采样）</td><td>约 60 万</td><td>60 ÷ 80 = 75%</td></tr><tr><td>非推理数据（写作/问答等）</td><td>约 20 万</td><td>20 ÷ 80 = 25%</td></tr><tr><td>合计</td><td>约 80 万</td><td>100%</td></tr></table>
+          <div class="step-desc">顺序的深意：<strong>R1 选择先推理后偏好</strong>——先确保"算对"（②③），最后才用偏好奖励补"好听"（④）。这是 R1 的配方，不是不可违背的定律：Tülu 3 的流水线就是"偏好微调（DPO）在前、RLVR 在后"，说明反序也能训练。R1 之所以这么排，是为了先把推理能力长出来、再用偏好收拾表达。</div>
         </div>
       </div>
-      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>标准生态给了我们「即插即用」的通用层——MCP 管连、Skills 管会、A2A 管通；但它不解决「agent 怎么编排运行」，那是 harness 的活。同一套标准，四家 harness 各用各的设计哲学去落地——这就把问题从「有哪些标准」推进到「怎么选一家 harness」，正是第 48 课的主题。</p></div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>整课收成一句话：<strong>偏好信号训不了"算对"，对错要用程序验证器判 0/1（RLVR）</strong>；<strong>0/1 稀疏奖励能逼出长思考（R1-Zero），但要注意长度虚胖（Dr.GRPO）与 baseline 精度（VAPO）</strong>；<strong>最终按"先推理后偏好"分阶段组合（R1）</strong>。回到第 41 课的三个判据——奖励可验证吗、要不要探索、显存够不够——就是本部分第 48 课的收口。</p></div>
       <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','47-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','47-6')">🤔 你可能还想问</button></div>
-      <div id="tab-ai-47-6" class="llm-section"><button class="llm-btn" onclick="startChat('47-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="47-6"><div class="chat-toolbar"><button onclick="copyChat('47-6')">📋 复制对话</button><button onclick="clearChat('47-6')">🗑 清空</button><button onclick="stopLLM('47-6')" id="stop-btn-47-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('47-6')" id="regenerate-btn-47-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="47-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「标准生态」有疑问？比如「标准层和 harness 层什么关系」「四家 harness 怎么选」？<br><br>告诉我你现在更关心「跨平台互通」还是「选哪家框架」，我帮你接下一课。</div></div><div class="chat-input-row"><textarea data-input="47-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('47-6')}" rows="1" placeholder="例如：标准生态和 harness 什么关系？"></textarea><button onclick="sendLLM('47-6')">发送</button></div></div></div>
+      <div id="tab-ai-47-6" class="llm-section"><button class="llm-btn" onclick="startChat('47-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="47-6"><div class="chat-toolbar"><button onclick="copyChat('47-6')">📋 复制对话</button><button onclick="clearChat('47-6')">🗑 清空</button><button onclick="stopLLM('47-6')" id="stop-btn-47-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('47-6')" id="regen-btn-47-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="47-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对 R1 四阶段有疑问？比如"拒绝采样那一步是干什么的？"<br><br>我会用具体数字帮你算。</div></div><div class="chat-input-row"><textarea data-input="47-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('47-6')}" rows="1" placeholder="例如：为什么先推理后偏好？"></textarea><button onclick="sendLLM('47-6')">发送</button></div></div></div>
       <div id="tab-qna-47-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('47-6')">🔄 换一批</button></div><div class="qna-list" data-qna="47-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
     </div>
   </div>
 
   <div class="footer-nav">
-    <p style="font-size:14px;">第 47 课完成 · 下一课：第 48 课「四种设计哲学与选型」</p>
-    <a href="#" onclick="switchLesson(48);return false;">进入第 48 课：四种设计哲学与选型 →</a>　·　<a href="#" onclick="switchLesson(46);return false;">← 上一课：Skill 技能</a>
+    <p style="font-size:14px;">第 47 课完成 · 下一课：第 48 课「前沿收口与选型判据」</p>
+    <a href="#" onclick="switchLesson(48);return false;">进入第 48 课：前沿收口与选型判据 →</a>　·　<a href="#" onclick="switchLesson(46);return false;">← 上一课：在线与无参考优化</a>
   </div></div>
