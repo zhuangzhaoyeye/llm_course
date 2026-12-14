@@ -1,4 +1,21 @@
 {
+  "_columns": {
+    "name": "第一性原理大模型课程",
+    "csdn": {
+      "id": "13226264",
+      "url": "https://blog.csdn.net/zhuangzhao119/category_13226264.html",
+      "manage": "https://mp.csdn.net/mp_blog/manage/column/columnManage/13226264"
+    },
+    "zhihu": {
+      "id": "c_2106423858467181214",
+      "url": "https://www.zhihu.com/column/c_2106423858467181214"
+    },
+    "juejin": {
+      "id": "7709318936995954726",
+      "url": "https://juejin.cn/column/7709318936995954726",
+      "note": "归集入口在 /creator/content/column/edit/7709318936995954726 → 添加文章；创建后候选列表为空，待平台就绪"
+    }
+  },
   "1": {
     "csdn": "169947628",
     "juejin": "7703772628574617651",
@@ -315,6 +332,58 @@
     }
   },
   "36": {
+    "juejin": "7718958316718702627",
+    "csdn": "172437010",
+    "zhihu": "2115862944609261055",
+    "status": {
+      "juejin": "published",
+      "csdn": "published",
+      "zhihu": "draft"
+    },
+    "zhihu_note": "平台限制发布，草稿已就绪"
+  },
+  "37": {
+    "juejin": "7718932245982150656",
+    "csdn": "172437033",
+    "zhihu": "2115863023210579461",
+    "status": {
+      "juejin": "published",
+      "csdn": "published",
+      "zhihu": "draft"
+    },
+    "zhihu_note": "平台限制发布，草稿已就绪"
+  },
+  "38": {
+    "juejin": "7718973683705266216",
+    "csdn": "172438791",
+    "zhihu": "2115874182508590425",
+    "status": {
+      "juejin": "draft",
+      "csdn": "draft",
+      "zhihu": "draft"
+    }
+  },
+  "39": {
+    "juejin": "7718998076198879267",
+    "csdn": "172438812",
+    "zhihu": "2115874261063688610",
+    "status": {
+      "juejin": "draft",
+      "csdn": "draft",
+      "zhihu": "draft"
+    }
+  },
+  "40": {
+    "juejin": "7718982527566987283",
+    "csdn": "172438802",
+    "zhihu": "2115874339631412420",
+    "status": {
+      "juejin": "draft",
+      "csdn": "draft",
+      "zhihu": "draft"
+    }
+  },
+  "41": {
     "juejin": "7707226332463562761",
     "csdn": "170715456",
     "zhihu": "2104550527690458904",
@@ -322,9 +391,10 @@
       "juejin": "published",
       "csdn": "published",
       "zhihu": "published"
-    }
+    },
+    "zhihu_note": "已更新草稿，待解封后点发布"
   },
-  "37": {
+  "42": {
     "juejin": "7707226332463611913",
     "csdn": "170715911",
     "zhihu": "2104552197660981070",
@@ -332,9 +402,10 @@
       "juejin": "published",
       "csdn": "published",
       "zhihu": "published"
-    }
+    },
+    "zhihu_note": "已更新草稿，待解封后点发布"
   },
-  "38": {
+  "43": {
     "juejin": "7708716545457340443",
     "csdn": "170903648",
     "zhihu": "2105964563577451301",
@@ -342,9 +413,10 @@
       "juejin": "published",
       "csdn": "published",
       "zhihu": "published"
-    }
+    },
+    "zhihu_note": "已更新草稿，待解封后点发布"
   },
-  "39": {
+  "44": {
     "juejin": "7708733679304343602",
     "csdn": "170903794",
     "zhihu": "2105964839420027376",
@@ -352,9 +424,10 @@
       "juejin": "published",
       "csdn": "published",
       "zhihu": "published"
-    }
+    },
+    "zhihu_note": "已更新草稿，待解封后点发布"
   },
-  "40": {
+  "45": {
     "juejin": "7712334617723174955",
     "csdn": "171476431",
     "zhihu": "2109588292085740496",
@@ -362,9 +435,10 @@
       "juejin": "published",
       "csdn": "published",
       "zhihu": "published"
-    }
+    },
+    "zhihu_note": "已更新草稿，待解封后点发布"
   },
-  "41": {
+  "46": {
     "juejin": "7712373269950316544",
     "csdn": "171476537",
     "zhihu": "2109588563847336091",
@@ -372,9 +446,10 @@
       "juejin": "published",
       "csdn": "published",
       "zhihu": "published"
-    }
+    },
+    "zhihu_note": "已更新草稿，待解封后点发布"
   },
-  "42": {
+  "47": {
     "csdn": "171537484",
     "juejin": "7712966444409307170",
     "zhihu": "2109950727397426966",
@@ -382,9 +457,10 @@
       "juejin": "published",
       "csdn": "published",
       "zhihu": "published"
-    }
+    },
+    "zhihu_note": "已更新草稿，待解封后点发布"
   },
-  "43": {
+  "48": {
     "csdn": "171537599",
     "juejin": "7712790740091437071",
     "zhihu": "2109950997787428495",
@@ -392,9 +468,10 @@
       "juejin": "published",
       "csdn": "published",
       "zhihu": "published"
-    }
+    },
+    "zhihu_note": "已更新草稿，待解封后点发布"
   },
-  "44": {
+  "49": {
     "juejin": "7713043952593436708",
     "csdn": "171593148",
     "zhihu": "2110313049974370517",
@@ -402,9 +479,10 @@
       "juejin": "published",
       "csdn": "published",
       "zhihu": "published"
-    }
+    },
+    "zhihu_note": "已更新草稿，待解封后点发布"
   },
-  "45": {
+  "50": {
     "juejin": "7713307070552621096",
     "csdn": "171593253",
     "zhihu": "2110313322004354692",
@@ -412,9 +490,10 @@
       "juejin": "published",
       "csdn": "published",
       "zhihu": "published"
-    }
+    },
+    "zhihu_note": "已更新草稿，待解封后点发布"
   },
-  "46": {
+  "51": {
     "juejin": "7713226430596317184",
     "csdn": "171647530",
     "zhihu": "2110675545813997064",
@@ -422,9 +501,10 @@
       "juejin": "published",
       "csdn": "published",
       "zhihu": "published"
-    }
+    },
+    "zhihu_note": "已更新草稿，待解封后点发布"
   },
-  "47": {
+  "52": {
     "juejin": "7713226430596349952",
     "csdn": "171647620",
     "zhihu": "2110675826807141651",
@@ -432,9 +512,10 @@
       "juejin": "published",
       "csdn": "published",
       "zhihu": "published"
-    }
+    },
+    "zhihu_note": "已更新草稿，待解封后点发布"
   },
-  "48": {
+  "53": {
     "juejin": "7714215052098125859",
     "csdn": "171752703",
     "zhihu": "2111400583538152002",
@@ -442,9 +523,10 @@
       "juejin": "published",
       "csdn": "published",
       "zhihu": "published"
-    }
+    },
+    "zhihu_note": "已更新草稿，待解封后点发布"
   },
-  "49": {
+  "54": {
     "juejin": "7714254240641744896",
     "csdn": "171752950",
     "zhihu": "2111401383442371796",
@@ -452,73 +534,122 @@
       "juejin": "published",
       "csdn": "published",
       "zhihu": "published"
-    }
+    },
+    "zhihu_note": "已更新草稿，待解封后点发布"
   },
-  "50": {
+  "55": {
     "juejin": "7717212757133082624",
     "zhihu": "2114308410938348302",
     "csdn": "172168010",
     "status": {
       "juejin": "published",
       "csdn": "published",
-      "zhihu": "draft"
-    }
+      "zhihu": "published"
+    },
+    "zhihu_note": "已更新草稿，待解封后点发布"
   },
-  "51": {
+  "56": {
     "juejin": "7717202095208136739",
     "csdn": "172168104",
     "zhihu": "2114308793207092475",
     "status": {
       "juejin": "published",
       "csdn": "published",
-      "zhihu": "draft"
-    }
+      "zhihu": "published"
+    },
+    "zhihu_note": "已更新草稿，待解封后点发布"
   },
-  "52": {
+  "57": {
     "juejin": "7717607889879564323",
     "zhihu": "2114671212429431198",
     "csdn": "172234936",
     "status": {
       "juejin": "published",
       "csdn": "published",
-      "zhihu": "draft"
-    }
+      "zhihu": "published"
+    },
+    "zhihu_note": "已更新草稿，待解封后点发布"
   },
-  "53": {
+  "58": {
     "juejin": "7717591823288516643",
     "csdn": "172235000",
     "zhihu": "2114671601660716954",
     "status": {
       "juejin": "published",
       "csdn": "published",
-      "zhihu": "draft"
-    }
+      "zhihu": "published"
+    },
+    "zhihu_note": "已更新草稿，待解封后点发布"
   },
-  "54": {
+  "59": {
     "juejin": "7718651216368910399",
     "csdn": "172418486",
     "zhihu": "2115752646518886453",
     "status": {
       "juejin": "published",
-      "csdn": "reviewing",
+      "csdn": "published",
+      "zhihu": "published"
+    },
+    "zhihu_note": "已更新草稿，待解封后点发布"
+  },
+  "60": {
+    "juejin": "7718977577344352256",
+    "csdn": "172438915",
+    "zhihu": "2115877291112899245",
+    "status": {
+      "juejin": "draft",
+      "csdn": "draft",
       "zhihu": "draft"
     }
   },
-  "_columns": {
-    "name": "第一性原理大模型课程",
-    "csdn": {
-      "id": "13226264",
-      "url": "https://blog.csdn.net/zhuangzhao119/category_13226264.html",
-      "manage": "https://mp.csdn.net/mp_blog/manage/column/columnManage/13226264"
-    },
-    "zhihu": {
-      "id": "c_2106423858467181214",
-      "url": "https://www.zhihu.com/column/c_2106423858467181214"
-    },
-    "juejin": {
-      "id": "7709318936995954726",
-      "url": "https://juejin.cn/column/7709318936995954726",
-      "note": "归集入口在 /creator/content/column/edit/7709318936995954726 → 添加文章；创建后候选列表为空，待平台就绪"
+  "61": {
+    "juejin": "7718989191178993664",
+    "csdn": "172438953",
+    "zhihu": "2115877369336558590",
+    "status": {
+      "juejin": "draft",
+      "csdn": "draft",
+      "zhihu": "draft"
+    }
+  },
+  "62": {
+    "juejin": "7718998076198912035",
+    "csdn": "172438924",
+    "zhihu": "2115877448072033551",
+    "status": {
+      "juejin": "draft",
+      "csdn": "draft",
+      "zhihu": "draft"
+    }
+  },
+  "63": {
+    "juejin": "7718998076198928419",
+    "csdn": "172438977",
+    "zhihu": "2115877526534935587",
+    "status": {
+      "juejin": "draft",
+      "csdn": "draft",
+      "zhihu": "draft"
+    }
+  },
+  "64": {
+    "juejin": "7718973683705364520",
+    "csdn": "172438940",
+    "zhihu": "2115877604796404961",
+    "status": {
+      "juejin": "draft",
+      "csdn": "draft",
+      "zhihu": "draft"
+    }
+  },
+  "65": {
+    "juejin": "7718973683705380904",
+    "csdn": "172438963",
+    "zhihu": "2115877683435520869",
+    "status": {
+      "juejin": "draft",
+      "csdn": "draft",
+      "zhihu": "draft"
     }
   }
 }
