@@ -1,0 +1,217 @@
+<div class="main-container">
+
+
+  <div class="lesson-intro">
+    <h2>第 38 课：模型合并</h2>
+    <p class="subtitle">上一课在架构上省钱；这一课在「训练次数」上省钱。<strong>同一底座上两次 SFT，差值就是「那次学到的方向」</strong>——把这些方向加起来，能不能一次拿到两种能力？模型合并（model merging）的答案是可以，但有前提、有冲突、有上限。我们沿着「微调改了什么 → 向量能不能相加 → 为什么会抵消 → TIES 怎么修 → 合几个为止 → 什么条件下成立」推完。</p>
+
+    <div class="lesson-goal">
+      <div class="goal-label">🎯 学完这 6 步你将能够：</div>
+      <div class="goal-text">① 用任务向量表示一次 SFT，并写出合并式<br>② 用具体数字说清「符号冲突」为什么会让两个能力互相抵消<br>③ 判断该合并、该集成还是该重训，并说清「必须同源底座」这个前提</div>
+    </div>
+
+    <div class="roadmap">
+      <div class="roadmap-title">🗺 本节推理链（6 步逻辑递进：从「微调的差值」到「同源前提」）</div>
+      <div class="roadmap-flow">
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">要把两个各自做过 <b>SFT</b> 的模型合成一个，先得说清「一次微调到底改了什么」——相对底座的差值就是任务向量（task vector），它直接改变模型对同一串 <b>token</b> 的输出。<b class="rn-key">微调是相对底座的向量</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">既然「<b>微调是相对底座的向量</b>」，向量就能相加——<strong>于是</strong>最省事的合并是 θ<sub>底座</sub> + λ·Στ，一次前向就用上多个 <b>SFT</b> 学到的方向。<b class="rn-key">合并就是向量相加</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">既然「<b>合并就是向量相加</b>」，同一个参数坐标（同一 <b>token</b> 的 logits 方向）上两个 τ 方向相反时就会抵消——<strong>所以</strong>直接相加会让两个能力都变弱，这就是符号冲突（sign conflict）。<b class="rn-key">符号冲突会让能力抵消</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">既然「<b>符号冲突会让能力抵消</b>」，TIES 分三步处理两个 <b>SFT</b> 的差值：剪掉幅度小的改动、按绝对值和投票定符号、只合并同号项——<strong>于是</strong>冗余与冲突同时被压下去。<b class="rn-key">先剪枝再投票再合并</b>。</div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">既然「<b>先剪枝再投票再合并</b>」，任务数一多，同号概率就往下掉：4 个 <b>SFT</b> 的 τ 全部同号的概率只有 12.5%——<strong>所以</strong>合多了不如重训。<b class="rn-key">任务越多越难对齐</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">既然「<b>任务越多越难对齐</b>」，合并式 θ 底座 + λ·Στ 的前提就暴露出来：两段 τ 必须在同一坐标系里，才有「同一坐标」可谈——<strong>于是</strong>合并的前提是同源底座，换底座就得重算 <b>token</b> 级的方向。<b class="rn-key">必须同源底座</b>。</span></div>
+      </div>
+    </div>
+
+    <div class="meta-tags"><span class="meta-tag">任务向量</span><span class="meta-tag">模型合并</span><span class="meta-tag">符号冲突</span><span class="meta-tag">剪枝</span><span class="meta-tag">TIES</span></div>
+  </div>
+
+  <!-- ============ CARD 1 ============ -->
+  <div class="card" data-card="38-1">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">两个各自 SFT 过的模型，能不能直接相加？</div><div class="card-q-hint">提示：直接相加两份权重，底座被算了几次？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>任务向量（task vector）由 Ilharco 等提出（2022，arXiv:2212.04089）：把微调后的权重减去底座权重，得到「这个任务的方向」。摘要原文："We build task vectors by subtracting the weights of a pre-trained model from the weights of the same model after fine-tuning on a task." 痛点是：两个完整模型无法直接平均，但两个<strong>差值</strong>可以。</div>
+      <div class="content-section"><p>这是整课的第一问：<strong>两个模型为什么不能直接相加，差值却可以？</strong></p><p><strong>因为</strong>直接相加两份权重，等于把「底座」也加了两遍；而差值已经把底座减掉，剩下的只有「这次 SFT 往哪个方向推了多少」。<strong>就像</strong>两个人各自在同一个起点上走了不同的路：把「位移」相加有意义，把「终点坐标」相加没有意义。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第一笔账：任务向量怎么来、怎么合</div>
+        <div class="step"><div class="step-title">Step 1：先做减法得到 τ</div>
+          <table><tr><th>模型</th><th>权重</th><th>说明</th></tr><tr><td>底座</td><td>θ<sub>base</sub></td><td>7B 个数</td></tr><tr><td>任务 A 微调后</td><td>θ<sub>A</sub></td><td>同样 7B 个数</td></tr><tr><td>任务向量 τ<sub>A</sub></td><td>θ<sub>A</sub> − θ<sub>base</sub></td><td><strong>7B 个差值</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：7×10⁹ 个参数逐个相减，得到 7×10⁹ 个差值。τ 与底座同形状，但不是一份可用的模型——它只记录方向。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：合并式怎么写</div>
+          <table><tr><th>项</th><th>式子</th><th>作用</th></tr><tr><td>合并权重</td><td>θ<sub>merge</sub> = θ<sub>base</sub> + λ·(τ<sub>A</sub> + τ<sub>B</sub>)</td><td>两个方向一起加</td></tr><tr><td>缩放 λ</td><td>λ = 1.0（示意）</td><td>控制加多少</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：λ 不是魔法常数，它是可调的旋钮；λ=1 表示「原样加」，λ&lt;1 表示「只加一部分」。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：单个坐标上发生了什么</div>
+          <table><tr><th>量</th><th>数值（示意）</th></tr><tr><td>底座该坐标</td><td>0.10</td></tr><tr><td>任务 A 的 τ</td><td>+0.30</td></tr><tr><td>任务 B 的 τ</td><td>−0.20</td></tr><tr><td>直接相加后的 τ</td><td>+0.10</td></tr><tr><td>合并后权重</td><td>0.10 + 0.10 = <strong>0.20</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：+0.30 + (−0.20) = +0.10；0.10+0.10 = 0.20。A 想要 +0.30，最后只拿到 +0.10——这个「没拿到」就是下一张要讲的抵消。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>有任务向量 → 两次 SFT 可以合成一次前向，7B×2 变成 7B×1；没有 → 只能同时跑两个模型，显存与延迟都翻倍。但向量相加不是无损的：同一坐标上方向相反时会抵消，下一张算这个损失。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','38-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','38-1')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-38-1" class="llm-section"><button class="llm-btn" onclick="startChat('38-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="38-1"><div class="chat-toolbar"><button onclick="copyChat('38-1')">📋 复制对话</button><button onclick="clearChat('38-1')">🗑 清空</button><button onclick="stopLLM('38-1')" id="stop-btn-38-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('38-1')" id="regenerate-btn-38-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="38-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「任务向量」有疑问？比如「为什么不能直接平均」「λ 取多少」？<br><br>我用 7B 参数、单个坐标的例子算给你看。</div></div><div class="chat-input-row"><textarea data-input="38-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('38-1')}" rows="1" placeholder="例如：两个 7B 模型合并后还是 7B 吗？"></textarea><button onclick="sendLLM('38-1')">发送</button></div></div></div>
+      <div id="tab-qna-38-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('38-1')">🔄 换一批</button></div><div class="qna-list" data-qna="38-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 2 ============ -->
+  <div class="card" data-card="38-2">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">为什么直接相加会互相抵消？</div><div class="card-q-hint">提示：想同一个参数上，两个任务给出了相反方向时会发生什么。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>TIES 论文（Yadav 等，2023，arXiv:2306.01708）把干扰拆成两类，摘要原文："two major sources of interference: (a) interference due to redundant parameter values and (b) disagreement on the sign of a given parameter's values across models"。第一类是冗余（两个任务把同一个参数往同方向推，加过头），第二类是符号冲突（方向相反，互相抵消）。</div>
+      <div class="content-section"><p>上一张在单个坐标上看到 +0.30 与 −0.20 相加只剩 +0.10；这一张问：<strong>这种抵消有多普遍？</strong></p><p><strong>因为</strong>每个参数都在被两次 SFT 同时推，方向由各自的数据决定，没有机制保证它们同号。<strong>就像</strong>两个人同时转同一个方向盘：一个往左、一个往右，车不会走中间，而是谁力气大听谁的——力气的差就是剩下的方向。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第二笔账：抵消与过冲各损失多少</div>
+        <div class="step"><div class="step-title">Step 1：符号相反 → 抵消</div>
+          <table><tr><th>任务</th><th>τ（示意）</th><th>直接相加</th><th>A 保住了多少</th></tr><tr><td>A</td><td>+0.30</td><td rowspan="2">+0.10</td><td>0.10÷0.30 = <strong>33%</strong></td></tr><tr><td>B</td><td>−0.20</td><td>——</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.30−0.20 = 0.10；0.10÷0.30 ≈ 0.33。A 花了 0.30 的力气，合并后只剩三分之一的效果。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：符号相同 → 过冲</div>
+          <table><tr><th>任务</th><th>τ（示意）</th><th>直接相加</th><th>相对单个</th></tr><tr><td>A</td><td>+0.30</td><td rowspan="2">+0.60</td><td rowspan="2"><strong>2×</strong></td></tr><tr><td>B</td><td>+0.30</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.30+0.30 = 0.60；0.60÷0.30 = 2。两个任务想推同样多，合并后推了两倍——这就是冗余导致的过冲，可能把别的能力压坏。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：两种干扰各占多少</div>
+          <table><tr><th>干扰类型</th><th>表现</th><th>后果</th></tr><tr><td>符号冲突</td><td>方向相反，和变小</td><td>能力被削弱（33%）</td></tr><tr><td>冗余</td><td>方向相同，和变大</td><td>过冲（2×），挤掉其他能力</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：一个让能力「不够」，一个让能力「过头」，两者都不是简单平均能解决的——下一张的 TIES 就是分别处理这两类。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>不处理干扰 → 直接相加，A 只剩 33%、或整体过冲 2×；处理干扰 → 需要先判断「这个坐标该听谁的」。方向不是靠平均能定的，必须投票。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','38-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','38-2')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-38-2" class="llm-section"><button class="llm-btn" onclick="startChat('38-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="38-2"><div class="chat-toolbar"><button onclick="copyChat('38-2')">📋 复制对话</button><button onclick="clearChat('38-2')">🗑 清空</button><button onclick="stopLLM('38-2')" id="stop-btn-38-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('38-2')" id="regenerate-btn-38-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="38-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「互相抵消」有疑问？比如「为什么会有正负」「过冲为什么也是问题」？<br><br>我用同一坐标上的 +0.30 / −0.20 把两种干扰算给你看。</div></div><div class="chat-input-row"><textarea data-input="38-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('38-2')}" rows="1" placeholder="例如：两个任务方向相反，合并后还剩多少？"></textarea><button onclick="sendLLM('38-2')">发送</button></div></div></div>
+      <div id="tab-qna-38-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('38-2')">🔄 换一批</button></div><div class="qna-list" data-qna="38-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 3 ============ -->
+  <div class="card" data-card="38-3">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">TIES 具体怎么修？</div><div class="card-q-hint">提示：先想「哪些改动其实可以不要」，再想「剩下的方向听谁的」。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>TIES-Merging 的三步写在摘要里（它处理的是两次 SFT 在同一个参数坐标——也就是同一个 <b>token</b> 的 logits 方向上——改了多少）："(1) resetting parameters that only changed a small amount during fine-tuning, (2) resolving sign conflicts, and (3) merging only the parameters that are in alignment with the final agreed-upon sign." 名字就是 TRIM、ELECT SIGN &amp; MERGE（Yadav 等，2023，arXiv:2306.01708）。</div>
+      <div class="content-section"><p>上一张看到两类干扰；这一张看 TIES 怎么逐一处理。</p><p><strong>因为</strong>大部分坐标只被轻微改动，这些微小改动既提供不了能力、又会加剧冲突，所以先剪掉；剩下的坐标再按「谁的方向更被支持」投票。<strong>就像</strong>开会表决：先让只改了一个标点的人不发言，再按支持力度定方向，最后只执行同意的部分。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第三笔账：剪 80%、投票、只合一半</div>
+        <div class="step"><div class="step-title">Step 1：剪枝保留多少</div>
+          <table><tr><th>项</th><th>数值</th></tr><tr><td>有改动的坐标</td><td>1,000（示意）</td></tr><tr><td>保留幅度最大的</td><td>20%</td></tr><tr><td>保留数</td><td>1,000×20% = <strong>200</strong></td></tr><tr><td>被置零</td><td>800</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：1,000×0.2 = 200；1,000−200 = 800。保留比例是可调超参（20% 为示意），不是论文固定值。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：投票定符号</div>
+          <table><tr><th>任务</th><th>τ</th><th>绝对值</th><th>投给</th></tr><tr><td>A</td><td>+0.30</td><td>0.30</td><td>正</td></tr><tr><td>B</td><td>−0.20</td><td>0.20</td><td>负</td></tr><tr><td>合计</td><td>——</td><td>正 0.30 / 负 0.20</td><td><strong>正</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.30 &gt; 0.20，按绝对值和投票，最终符号取「正」。注意是「按绝对值加权」投票，不是一人一票。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：只合并同号项</div>
+          <table><tr><th>方案</th><th>该坐标最终值</th><th>A 保住多少</th></tr><tr><td>直接相加</td><td>+0.10</td><td>33%</td></tr><tr><td>TIES（丢弃异号项）</td><td><strong>+0.30</strong></td><td><strong>100%</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：同号项只剩 +0.30，所以最终值 0.30；0.30÷0.30 = 100%。代价是 B 在这个坐标上的方向被完全丢弃——所以 TIES 是「按多数派保能力」，不是「两者都保」。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：三步各自解决什么</div>
+          <table><tr><th>步骤</th><th>解决</th><th>代价</th></tr><tr><td>trim</td><td>冗余与小改动</td><td>丢掉 80% 的微小更新</td></tr><tr><td>elect sign</td><td>符号冲突</td><td>少数派方向被丢弃</td></tr><tr><td>merge</td><td>只加对齐项</td><td>需要逐坐标判断</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：三步不是「更准的平均」，而是「先决定听谁的，再只加同意的」——这与简单平均是两种不同的哲学。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>有 TIES → 主方向保住 100%，冲突坐标被丢弃；没有 → 直接相加只剩 33%，或过冲 2×。但 TIES 也说明：合并不是「两者都拿到」，而是「按多数派保一个」——这个代价在下一张的选择里还要算。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','38-3')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','38-3')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-38-3" class="llm-section"><button class="llm-btn" onclick="startChat('38-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="38-3"><div class="chat-toolbar"><button onclick="copyChat('38-3')">📋 复制对话</button><button onclick="clearChat('38-3')">🗑 清空</button><button onclick="stopLLM('38-3')" id="stop-btn-38-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('38-3')" id="regenerate-btn-38-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="38-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「TIES 三步」有疑问？比如「20% 怎么定」「少数派会不会全丢」？<br><br>我用 1,000 个坐标、20% 剪枝率把三步走一遍。</div></div><div class="chat-input-row"><textarea data-input="38-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('38-3')}" rows="1" placeholder="例如：剪枝保留 20%，会不会把能力剪没？"></textarea><button onclick="sendLLM('38-3')">发送</button></div></div></div>
+      <div id="tab-qna-38-3" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('38-3')">🔄 换一批</button></div><div class="qna-list" data-qna="38-3"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 4 ============ -->
+  <div class="card" data-card="38-4">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">合并、集成、重训三者的账怎么算？</div><div class="card-q-hint">提示：把推理显存、延迟、训练成本三项分别摊开。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>三条路各有取舍：<strong>集成</strong>（ensemble）同时跑 N 个模型、各自出结果再合并；<strong>合并</strong>（merging）把 N 份 SFT 权重压成 1 份；<strong>重训</strong>（retrain）用多任务数据重新训一个。前两者不改权重训练，后者要训练。痛点是：集成效果最好但最贵，合并最便宜但会丢少数派。</div>
+      <div class="content-section"><p>上一张看清了合并的代价；这一张把它和另两条路放在同一张账上。</p><p><strong>因为</strong>三者的成本结构完全不同：集成乘在推理上，合并在推理上最省，重训把成本一次性放在训练上；而三者最终都要对同一串 <b>token</b> 出结果。<strong>所以</strong>要按「请求量 × 使用时长」算总账，而不是只看单次效果。<strong>就像</strong>买车：集成是买三辆车轮着开，合并是三辆折成一辆，重训是重造一辆。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第四笔账：3 个任务的三种做法</div>
+        <div class="step"><div class="step-title">Step 1：推理侧成本</div>
+          <table><tr><th>方案</th><th>权重份数</th><th>显存</th><th>延迟</th></tr><tr><td>集成 3 模型</td><td>3</td><td><strong>3×</strong></td><td>3×（或并行但算力 3×）</td></tr><tr><td>合并 1 模型</td><td>1</td><td><strong>1×</strong></td><td>1×</td></tr><tr><td>重训 1 模型</td><td>1</td><td>1×</td><td>1×</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：3÷1 = 3 倍显存与延迟。合并与重训在推理侧一样省，差别在训练。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：训练侧成本</div>
+          <table><tr><th>方案</th><th>要训练吗</th><th>要数据吗</th></tr><tr><td>集成</td><td>否</td><td>否（各模型已训好）</td></tr><tr><td>合并</td><td>否</td><td>否（只要权重）</td></tr><tr><td>重训</td><td><strong>是</strong></td><td><strong>要 3 个任务的数据</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：合并的成本几乎只有「算差值 + 合并」；重训的成本是「数据 + 训练算力」，通常按天/周计。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：效果上限</div>
+          <table><tr><th>方案</th><th>多任务效果</th><th>风险</th></tr><tr><td>集成</td><td>最高（各模型都在）</td><td>成本最高</td></tr><tr><td>合并</td><td>中（少数派被丢）</td><td>冲突坐标掉能力</td></tr><tr><td>重训</td><td>高（数据够时）</td><td>要数据、要算力、可能遗忘</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：这不是「谁更好」，而是「你用多少成本换多少效果」。请求量大时，集成的 3× 推理成本会迅速超过重训的一次性成本。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：什么时候选哪条</div>
+          <table><tr><th>条件</th><th>选择</th></tr><tr><td>请求少、效果优先</td><td>集成</td></tr><tr><td>请求多、显存紧、任务近似正交</td><td><strong>合并</strong></td></tr><tr><td>有多任务数据、要求稳定上限</td><td>重训</td></tr><tr><td>底座不同</td><td>都不行，先对齐底座</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：先把「请求量 × 显存预算」算出来，再决定要不要为效果付 3 倍推理费。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>选合并 → 推理 1×、训练 0 次，代价是少数派方向被丢；选集成 → 效果最高但推理 3×；选重训 → 效果稳但要有数据与算力。下一张问：合并最多能合几个？</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','38-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','38-4')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-38-4" class="llm-section"><button class="llm-btn" onclick="startChat('38-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="38-4"><div class="chat-toolbar"><button onclick="copyChat('38-4')">📋 复制对话</button><button onclick="clearChat('38-4')">🗑 清空</button><button onclick="stopLLM('38-4')" id="stop-btn-38-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('38-4')" id="regenerate-btn-38-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="38-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「合并 vs 集成 vs 重训」有疑问？比如「集成能不能只跑一次」「重训会不会遗忘」？<br><br>我把三者的显存、延迟、训练成本摊在同一张表里。</div></div><div class="chat-input-row"><textarea data-input="38-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('38-4')}" rows="1" placeholder="例如：一天十万次请求，集成和合并差多少？"></textarea><button onclick="sendLLM('38-4')">发送</button></div></div></div>
+      <div id="tab-qna-38-4" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('38-4')">🔄 换一批</button></div><div class="qna-list" data-qna="38-4"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 5 ============ -->
+  <div class="card" data-card="38-5">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">能合几个，合多了会怎样？</div><div class="card-q-hint">提示：想「同号概率」随任务数怎么变。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>任务数增加时，同一坐标上「所有任务都同号」的概率指数下降——也就是多个 SFT 的 τ 越来越难对齐——这是概率论的直接结果，不是经验规律。TIES 的动机段也把「多个模型合并时性能大幅下降」当成要解决的问题（Yadav 等，2023，arXiv:2306.01708）。</div>
+      <div class="content-section"><p>上一张把三条路的账摊开；这一张问：<strong>合并这条路，任务数有没有上限？</strong></p><p><strong>因为</strong>每个坐标都要所有任务同号才能「无损」合并，而方向近似随机，同号概率随任务数指数衰减。<strong>所以</strong>合到一定数量后，大部分坐标都在打架。<strong>就像</strong>抛硬币定方向：每人一枚，人数越多，全部同面的概率就按 1/2 掉一半。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第五笔账：任务数 vs 同号概率</div>
+        <div class="step"><div class="step-title">Step 1：全部同号的概率</div>
+          <table><tr><th>任务数 N</th><th>同号概率（示意，方向等概率）</th></tr><tr><td>2</td><td>50%</td></tr><tr><td>4</td><td><strong>12.5%</strong></td></tr><tr><td>8</td><td>0.78%</td></tr><tr><td>16</td><td>0.0031%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：(1/2)<sup>N−1</sup>：N=2 → 0.5；N=4 → 0.125；N=8 → 0.0078；N=16 → 0.000031。方向不是严格随机，但趋势成立：任务越多，对齐越难。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：冲突坐标占比随任务数上升</div>
+          <table><tr><th>任务数</th><th>至少有一个异号的坐标（示意）</th></tr><tr><td>2</td><td>50%</td></tr><tr><td>4</td><td>87.5%</td></tr><tr><td>8</td><td>99.2%</td></tr><tr><td>16</td><td>99.997%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：1−0.5 = 0.5；1−0.125 = 0.875；1−0.0078 ≈ 0.992；1−0.000031 ≈ 0.99997（示意口径，实际分布不同）。合 4 个任务时，近 9 成坐标都至少有一个方向要丢。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：为什么合多了不如重训</div>
+          <table><tr><th>任务数</th><th>合并后保留的能力（示意）</th><th>建议</th></tr><tr><td>2</td><td>约 96%</td><td>合并</td></tr><tr><td>4</td><td>约 93%</td><td>合并 + 调剪枝率</td></tr><tr><td>8</td><td>约 88%</td><td>考虑重训</td></tr><tr><td>16</td><td>明显下降</td><td><strong>重训</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：表中百分比是示意，必须自己评测。拐点通常出现在「丢失的能力你已经不能接受」的地方，而不是某个固定任务数。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>合 2 个 → 同号概率 50%，损失可控；合 8 个 → 同号概率 0.78%，几乎每个坐标都有冲突。任务越多，合并越像「多数派投票」，少数任务的能力被系统性牺牲——这时重训更划算。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','38-5')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','38-5')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-38-5" class="llm-section"><button class="llm-btn" onclick="startChat('38-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="38-5"><div class="chat-toolbar"><button onclick="copyChat('38-5')">📋 复制对话</button><button onclick="clearChat('38-5')">🗑 清空</button><button onclick="stopLLM('38-5')" id="stop-btn-38-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('38-5')" id="regenerate-btn-38-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="38-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「能合几个」有疑问？比如「4 个任务还能合吗」「冲突坐标怎么数」？<br><br>我用同号概率把任务数与损失连起来算。</div></div><div class="chat-input-row"><textarea data-input="38-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('38-5')}" rows="1" placeholder="例如：想把 6 个任务合成一个，还行吗？"></textarea><button onclick="sendLLM('38-5')">发送</button></div></div></div>
+      <div id="tab-qna-38-5" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('38-5')">🔄 换一批</button></div><div class="qna-list" data-qna="38-5"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 6 ============ -->
+  <div class="card" data-card="38-6">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">什么条件下合并才成立？</div><div class="card-q-hint">提示：想「两个 τ 必须在同一坐标系里」这件事。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>任务向量的定义依赖「同一个底座」：θ<sub>A</sub>−θ<sub>base</sub> 里的 θ<sub>base</sub> 必须与 θ<sub>B</sub>−θ<sub>base</sub> 中的完全相同。若两次 SFT 用了不同底座（不同版本、不同初始化），两个 τ 的坐标含义就不同，逐元素相加没有意义（Ilharco 等，2022，arXiv:2212.04089 的定义式）。</div>
+      <div class="content-section"><p>上一张算清了任务数的上限；这一张问：<strong>在数量之内，为什么还有合不了的情况？</strong></p><p><strong>因为</strong>「相加」默认两个向量描述的是同一组坐标，而坐标对应的正是模型对每个 <b>token</b> 的预测方向。底座不同，同一个坐标在两个模型里代表的特征就不同。<strong>所以</strong>同源不是建议，是定义要求。<strong>就像</strong>两套地图：坐标系不同，坐标点相加没有意义。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第六笔账：底座不同时会发生什么</div>
+        <div class="step"><div class="step-title">Step 1：同源与不同源的对比</div>
+          <table><tr><th>条件</th><th>两个 τ 的坐标含义</th><th>能否相加</th></tr><tr><td>同一底座</td><td>相同</td><td>能</td></tr><tr><td>不同版本底座</td><td>不同</td><td><strong>不能</strong></td></tr><tr><td>不同初始化</td><td>不同</td><td>不能</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：先核「底座哈希是否一致」，再谈合并；一致是必要条件，不是充分条件。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：方向越接近，合并越安全</div>
+          <table><tr><th>两个 τ 的余弦相似度</th><th>含义</th><th>合并风险</th></tr><tr><td>约 0.1（近似正交）</td><td>学的是不同东西</td><td>低</td></tr><tr><td>约 0.5</td><td>部分重叠</td><td>中</td></tr><tr><td>约 0.8 以上</td><td>高度重叠</td><td>高（冗余过冲）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术无关的一条判据：余弦相似度越接近 0，两个 τ 越像「互不干扰的独立方向」；越接近 1，越像「同一件事做两遍」，相加会过冲。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：合并前的三问</div>
+          <table><tr><th>问题</th><th>不合格就停</th></tr><tr><td>底座是同一个吗？</td><td>换底座 → 重算 τ</td></tr><tr><td>任务方向大致正交吗？</td><td>高度重叠 → 只留一个</td></tr><tr><td>少数派能力能丢吗？</td><td>不能丢 → 集成或重训</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：三问全过才做合并；任一不过，就该换方案而不是调 λ。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：合并之后必须做什么</div>
+          <table><tr><th>动作</th><th>为什么</th></tr><tr><td>逐任务评测</td><td>看少数派掉了多少</td></tr><tr><td>查通用能力</td><td>过冲可能压坏别的能力</td></tr><tr><td>记录 λ 与剪枝率</td><td>否则无法复现</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：合并是「无训练改动权重」，所以没有 loss 曲线可看，只能靠评测集（第 19 课）守门。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有前提 → 同源底座 + 方向近似正交 + 可接受少数派损失，三者齐备才合；没有 → 底座不同还硬加，等于把两个不同坐标系的向量相加，结果不可解释。下一课换到「解释模型内部」：一个神经元管十个概念，怎么拆——那是稀疏自编码器。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','38-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','38-6')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-38-6" class="llm-section"><button class="llm-btn" onclick="startChat('38-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="38-6"><div class="chat-toolbar"><button onclick="copyChat('38-6')">📋 复制对话</button><button onclick="clearChat('38-6')">🗑 清空</button><button onclick="stopLLM('38-6')" id="stop-btn-38-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('38-6')" id="regenerate-btn-38-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="38-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「什么条件下能合」有疑问？比如「不同底座真的不行吗」「余弦相似度怎么算」？<br><br>我按同源、正交、少数派三条判据帮你核。</div></div><div class="chat-input-row"><textarea data-input="38-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('38-6')}" rows="1" placeholder="例如：两个不同版本的 Llama 微调，能合吗？"></textarea><button onclick="sendLLM('38-6')">发送</button></div></div></div>
+      <div id="tab-qna-38-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('38-6')">🔄 换一批</button></div><div class="qna-list" data-qna="38-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <div class="footer-nav">
+    <p style="font-size:14px;">第 38 课完成 · 第六部分「前沿拓展」第四课</p>
+    <a href="#" onclick="switchLesson(37);return false;">← 上一课：状态空间模型</a>
+    <a href="#" onclick="switchLesson(39);return false;">下一课：机制可解释性 →</a>
+  </div></div>

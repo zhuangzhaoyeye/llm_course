@@ -1,0 +1,217 @@
+<div class="main-container">
+
+
+  <div class="lesson-intro">
+    <h2>第 36 课：扩散语言模型</h2>
+    <p class="subtitle">第 35 课问过「决策能不能不靠生成」。这一课把问题推到生成本身：<strong>除了「从左到右一个一个写」，生成还有别的形态吗？</strong>自回归把生成锁成 N 步；扩散语言模型（diffusion language model）改成「先糊一版，再把被遮住的位置反复改对」。我们沿着「为什么要串行 → 换个训练目标 → 一次能改几个 → 代价在哪 → 实测什么水平 → 什么时候该用」推完，最后得到一个可操作的判据。</p>
+
+    <div class="lesson-goal">
+      <div class="goal-label">🎯 学完这 6 步你将能够：</div>
+      <div class="goal-text">① 用条件概率分解说清自回归为什么必须写 N 步<br>② 用「掩码比例 → 步数 → 每步改几个」算出扩散能把步数降到多少<br>③ 说清并行解码的代价（每步全序列前向、不能流式），并判断什么任务该选扩散、什么任务不该</div>
+    </div>
+
+    <div class="roadmap">
+      <div class="roadmap-title">🗺 本节推理链（6 步逻辑递进：从「必须串行」到「按任务分叉」）</div>
+      <div class="roadmap-flow">
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">要生成一段 40 <b>token</b> 的回答，自回归把它分解成 40 个条件概率 p(x<sub>t</sub>|x<sub>&lt;t</sub>)，每一步都依赖前面所有词——<strong>这就要求</strong>先看清这 40 步为什么不能并行。<b class="rn-key">自回归把生成锁成 N 步</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">既然「<b>自回归把生成锁成 N 步</b>」，<strong>这就要求</strong>换训练目标：不学「下一个 <b>token</b>」，改学「把挖掉的位置填回来」（<b>mask</b> 掩码去噪）。<b class="rn-key">换成挖空填空</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">既然「<b>换成挖空填空</b>」，一次填几个就成了新旋钮——<strong>于是</strong>同样 40 个 token，每步填 5 个就是 8 步，比自回归的 40 步少 5 倍。<b class="rn-key">步数由每步填几个决定</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">既然「<b>步数由每步填几个决定</b>」，但每步都要对全序列做一次前向，<b>attention</b> 的 40×40 比较一次都少不了——<strong>所以</strong>步数少了，总计算反而更多，而且首字要等整段。<b class="rn-key">并行要付全序列前向</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">既然「<b>并行要付全序列前向</b>」，划不划算就只能看实测，<strong>所以</strong>要看 LLaDA 8B 在 in-context learning（ICL：给几个示例、不改权重就会做）上与 LLaMA3 8B 相当，但要走完 <b>SFT</b>（监督微调）才表现出指令跟随（arXiv:2502.09992）。<b class="rn-key">实测只支持特定场景</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">既然「<b>实测只支持特定场景</b>」，判据就落到两条：能不能流式吐字、一次能改多少个 <b>token</b>——<strong>于是</strong>编辑式与填空式任务该选扩散，实时对话该留给自回归。<b class="rn-key">按任务分叉</b>。</span></div>
+      </div>
+    </div>
+
+    <div class="meta-tags"><span class="meta-tag">扩散语言模型</span><span class="meta-tag">自回归分解</span><span class="meta-tag">掩码去噪</span><span class="meta-tag">并行解码</span><span class="meta-tag">离散扩散</span></div>
+  </div>
+
+  <!-- ============ CARD 1 ============ -->
+  <div class="card" data-card="36-1">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">为什么自回归生成必须一个词一个词往右写？</div><div class="card-q-hint">提示：看条件概率分解——第 t 个词的条件里，包含了哪些词？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>自回归分解（autoregressive factorization）把一句话的概率写成 p(x)=∏<sub>t</sub> p(x<sub>t</sub>|x<sub>&lt;t</sub>)：每个词只依赖它左边所有词。Transformer 的解码器就是按这个式子训练的（Vaswani 等，2017，arXiv:1706.03762），GPT 系列沿用（Radford 等，2018）。痛点是：这个式子在数学上要求「左边先有值」，于是推理只能串行。</div>
+      <div class="content-section"><p>这是整课的第一问：<strong>生成为什么不能一次吐完？</strong></p><p><strong>因为</strong>分解式里第 t 个词的条件是 x<sub>&lt;t</sub>——前面所有词。第 2 个词要等第 1 个词算完，第 40 个词要等前 39 个。这不是工程实现笨，是式子本身把顺序写死了。<strong>就像</strong>接力赛：棒没交到你手上，你没法先跑——每一步的输入都包含上一步的输出。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第一笔账：40 个 token 意味着多少次前向</div>
+        <div class="step"><div class="step-title">Step 1：输出长度直接等于前向次数</div>
+          <table><tr><th>输出长度</th><th>前向次数</th><th>第 t 步的输入</th></tr><tr><td>1 token</td><td>1</td><td>题目</td></tr><tr><td>10 token</td><td>10</td><td>题目 + 前 9 个词</td></tr><tr><td>40 token</td><td><strong>40</strong></td><td>题目 + 前 39 个词</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：前向次数 = 输出 token 数，40 token 就是 40 次。带 KV Cache（把已算过的前缀 K/V 存下来复用）时每步只算 1 个新 token，但「40 次串行」这个结构不变。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：第 t 步要读多少个历史位置</div>
+          <table><tr><th>步</th><th>要读的历史 token</th><th>累计注意力比较次数</th></tr><tr><td>第 1 步</td><td>0</td><td>1</td></tr><tr><td>第 20 步</td><td>19</td><td>20</td></tr><tr><td>第 40 步</td><td>39</td><td>40</td></tr><tr><td>40 步合计</td><td>——</td><td><strong>1+2+…+40 = 820</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：1+2+…+40 = 40×41÷2 = 820。这是自回归的注意力比较总次数（每一步与全部前缀比一次），下一课算 L² 时还会用到这个量级。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：式子决定了「不能并行」</div>
+          <table><tr><th>位置</th><th>条件</th><th>能否与第 40 个位置同时算</th></tr><tr><td>x<sub>1</sub></td><td>题目</td><td>能</td></tr><tr><td>x<sub>2</sub></td><td>题目, x<sub>1</sub></td><td>不能（要等 x<sub>1</sub>）</td></tr><tr><td>x<sub>40</sub></td><td>题目, x<sub>1..39</sub></td><td>不能（要等前 39 个）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术无关的一条因果：依赖关系 = 一条链，链上第 40 个节点必须等前 39 个。要并行，就得让每个位置的条件里<strong>不含</strong>其他位置的输出——那是下一张要换的训练目标。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>有自回归分解 → 训练简单、可流式吐字，但生成被锁成 N 步；没有它 → 每个位置的条件里不能出现别的词，模型就学不到「整句一起看」。第 2 张卡片走的正是后一条路：把「预测下一个词」换成「把挖掉的词填回来」。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','36-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','36-1')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-36-1" class="llm-section"><button class="llm-btn" onclick="startChat('36-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="36-1"><div class="chat-toolbar"><button onclick="copyChat('36-1')">📋 复制对话</button><button onclick="clearChat('36-1')">🗑 清空</button><button onclick="stopLLM('36-1')" id="stop-btn-36-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('36-1')" id="regenerate-btn-36-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="36-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「为什么必须串行」有疑问？比如「KV Cache 不是已经省了吗」「批量并行算不算并行」？<br><br>我用具体数字回答你——串行的是同一条回答内部的 40 步。</div></div><div class="chat-input-row"><textarea data-input="36-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('36-1')}" rows="1" placeholder="例如：40 个 token 为什么不能一次算完？"></textarea><button onclick="sendLLM('36-1')">发送</button></div></div></div>
+      <div id="tab-qna-36-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('36-1')">🔄 换一批</button></div><div class="qna-list" data-qna="36-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 2 ============ -->
+  <div class="card" data-card="36-2">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">想并行，模型该换学什么任务？</div><div class="card-q-hint">提示：如果不要求「只往右写」，训练目标还能怎么设？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>掩码去噪（masked denoising）：随机遮住一部分 token，只让模型预测被遮的位置。LLaDA（Nie 等，2025，arXiv:2502.09992）用的是<strong>离散</strong>扩散——摘要原文："LLaDA employs a forward data masking process and a reverse generation process, parameterized by a Transformer to predict masked tokens." 它不加高斯噪声，而是把 token 换成 mask。痛点是：位置之间不再有「谁先谁后」的依赖，一条链被拆成了一组填空题。</div>
+      <div class="content-section"><p>上一张确认：自回归的串行性来自「每个位置都依赖前一个位置的输出」。这一张换问题——<strong>如果让每个位置都不依赖别人的输出呢？</strong></p><p><strong>因为</strong>只要训练目标改成「遮住一部分、把被遮的填回来」，每个位置的输入就是「上下文 + 若干 mask」，位置之间可以同时算。<strong>就像</strong>完形填空：一篇短文挖掉几个空，你可以跳着填，不必按空号顺序一个一个来。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第二笔账：遮多少、算几项损失</div>
+        <div class="step"><div class="step-title">Step 1：掩码比例 t 决定被遮的 token 数</div>
+          <table><tr><th>掩码比例 t</th><th>被遮 token（共 40）</th><th>可见 token</th></tr><tr><td>1.0</td><td>40</td><td>0</td></tr><tr><td>0.8</td><td>32</td><td>8</td></tr><tr><td>0.5</td><td>20</td><td>20</td></tr><tr><td>0.0</td><td>0</td><td>40</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：40×t。训练时在每个样本上采一个 t（示意：t 从 1.0 单调退到 0），只对被遮的位置算损失——可见位置不贡献梯度。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：损失项数随 t 变，训练信号不浪费</div>
+          <table><tr><th>训练目标</th><th>每个样本算几项损失</th><th>位置之间能否并行</th></tr><tr><td>自回归（下一个词）</td><td>40 项（每位置一项，需因果掩码）</td><td>训练可并行，推理不可</td></tr><tr><td>掩码去噪 t=0.5</td><td>20 项（只算被遮的）</td><td>训练推理都可并行</td></tr><tr><td>掩码去噪 t=1.0</td><td>40 项</td><td>同上（全遮，没有上下文）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：40×1.0 = 40；40×0.5 = 20。t=1.0 时没有任何可见 token，模型学不到条件信息，所以训练时 t 要取不同值，让模型见过「遮一半」「遮八成」各种情况。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：两类扩散的区别</div>
+          <table><tr><th>类型</th><th>「加噪」加什么</th><th>代表</th></tr><tr><td>连续扩散</td><td>高斯噪声加到向量上</td><td>图像扩散</td></tr><tr><td>离散扩散</td><td>把 token 替换成 mask</td><td><strong>LLaDA</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：语言是离散符号，加高斯噪声会产生「不存在的词向量」；换成 mask 则始终停在词表里。LLaDA 选后者，理由是摘要里那句 forward data masking process。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>有掩码去噪 → 每个位置能同时看两边，推理可并行；没有 → 只能退回自回归的因果链，一步一个词。代价是：模型学的不再是「一句话的概率」，而是「给定部分可见内容，被遮位置的概率」——这让「一次改几个」变成一个必须自己定的旋钮。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','36-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','36-2')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-36-2" class="llm-section"><button class="llm-btn" onclick="startChat('36-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="36-2"><div class="chat-toolbar"><button onclick="copyChat('36-2')">📋 复制对话</button><button onclick="clearChat('36-2')">🗑 清空</button><button onclick="stopLLM('36-2')" id="stop-btn-36-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('36-2')" id="regenerate-btn-36-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="36-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「掩码去噪」有疑问？比如「和 BERT 的 MLM 有什么区别」「为什么不用连续扩散」？<br><br>我会把两者的训练目标摆在一起比。</div></div><div class="chat-input-row"><textarea data-input="36-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('36-2')}" rows="1" placeholder="例如：这和 BERT 的完形填空不是一样吗？"></textarea><button onclick="sendLLM('36-2')">发送</button></div></div></div>
+      <div id="tab-qna-36-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('36-2')">🔄 换一批</button></div><div class="qna-list" data-qna="36-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 3 ============ -->
+  <div class="card" data-card="36-3">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">一次能改几个 token，步数怎么降下来？</div><div class="card-q-hint">提示：总长度固定，一次不只填一个位置时，步数会怎么变？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>并行解码（parallel decoding）：扩散语言模型每一步可以同时确定多个被遮位置，而不是只解一个。这个「每步解几个」由解码策略决定（按置信度取前 k 个、或按固定比例），不是模型结构写死的。痛点是：<strong>步数</strong>和<strong>每步改几个</strong>是一对反向旋钮——改得越多、步数越少，但一步内相互依赖的位置容易被同时写错。</div>
+      <div class="content-section"><p>上一张把训练目标换成了填空；这一张问：<strong>填空一次填几个？</strong></p><p><strong>因为</strong>总 token 数固定（40），步数 = 40 ÷ 每步填几个。每步填 1 个就退化成 40 步，和自回归一样慢；每步填 5 个就只要 8 步。<strong>就像</strong>擦黑板：一次只擦一个字要擦 40 次，一次擦一行只要 8 次——但擦得快，容易把不该擦的也带走。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第三笔账：40 个 token 的步数表</div>
+        <div class="step"><div class="step-title">Step 1：每步改几个 → 总共几步</div>
+          <table><tr><th>每步填几个</th><th>步数 = 40 ÷ k</th><th>相对自回归（40 步）</th></tr><tr><td>1</td><td>40</td><td>1×（没有变快）</td></tr><tr><td>5</td><td><strong>8</strong></td><td><strong>5×</strong></td></tr><tr><td>10</td><td>4</td><td>10×</td></tr><tr><td>40</td><td>1</td><td>40×（一步全出）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：40÷1 = 40；40÷5 = 8；40÷10 = 4；40÷40 = 1。表中「5 个/步」是本课后续统一采用的示意档位。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：8 步里每一步还剩多少要改</div>
+          <table><tr><th>步</th><th>本步改</th><th>改完后剩余</th></tr><tr><td>第 1 步</td><td>5</td><td>35</td></tr><tr><td>第 4 步</td><td>5</td><td>20</td></tr><tr><td>第 8 步</td><td>5</td><td><strong>0</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：40−5×8 = 0。实际解码常按置信度动态取数量，这里用固定 5 个把账算干净。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：改得越多，为什么越容易写错</div>
+          <table><tr><th>每步填几个</th><th>步数</th><th>同一步内互相依赖的位置</th></tr><tr><td>1</td><td>40</td><td>无（每次只看已确定内容）</td></tr><tr><td>5</td><td>8</td><td>最多 4 个同批位置</td></tr><tr><td>40</td><td>1</td><td>39 个同批位置（等于不看上下文瞎猜）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：k 个位置同批确定时，它们彼此看不到对方这一步的结果，最坏有 k−1 个「同批依赖」被忽略。5 个/步时最多 4 个，40 个/步时 39 个——这就是「一步全出」质量差的原因。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>有并行解码 → 40 个 token 只用 8 步，步数降到 1/5；没有 → 每步 1 个，和自回归一样 40 步。但步数不是白省的：每步填得越多，同批位置越容易互相打架。下一张算这笔省下来的步数，要拿多少计算去换。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','36-3')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','36-3')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-36-3" class="llm-section"><button class="llm-btn" onclick="startChat('36-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="36-3"><div class="chat-toolbar"><button onclick="copyChat('36-3')">📋 复制对话</button><button onclick="clearChat('36-3')">🗑 清空</button><button onclick="stopLLM('36-3')" id="stop-btn-36-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('36-3')" id="regenerate-btn-36-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="36-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「每步改几个」有疑问？比如「5 个是怎么定的」「能不能动态改」？<br><br>我用 40 token 的例子把步数账算给你看。</div></div><div class="chat-input-row"><textarea data-input="36-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('36-3')}" rows="1" placeholder="例如：一次改 10 个，质量会掉多少？"></textarea><button onclick="sendLLM('36-3')">发送</button></div></div></div>
+      <div id="tab-qna-36-3" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('36-3')">🔄 换一批</button></div><div class="qna-list" data-qna="36-3"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 4 ============ -->
+  <div class="card" data-card="36-4">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">并行改的代价为什么会落在每步的全序列前向上？</div><div class="card-q-hint">提示：每一步都要让 40 个位置互相比一次，一共几步？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>注意力（attention）的代价随序列长度平方增长：L 个位置两两比较要 L² 次。自回归每步只算 1 个新位置，累计约 L²/2；扩散每步都要让全部 L 个位置互相看一次，累计约 步数 × L²。痛点是：<strong>步数少 5 倍，不代表计算少 5 倍</strong>。</div>
+      <div class="content-section"><p>上一张用 8 步替代了 40 步；这一张问：<strong>省下的步数，用什么换的？</strong></p><p><strong>因为</strong>扩散的每一步都要重新看整段 40 个位置（被遮的也要参与），而自回归每一步只看 1 个新位置加前缀。<strong>就像</strong>校对：逐字改（自回归）每次只看一行；整篇重读（扩散）每次都要从头看到尾——次数少了，单次却贵得多。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第四笔账：820 次对 12,800 次</div>
+        <div class="step"><div class="step-title">Step 1：自回归的注意力总量</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>40 步累计比较</td><td>1+2+…+40</td><td><strong>820</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：40×41÷2 = 820。这是「第 t 步与 t 个位置比」的总和，前面第 1 卡已算过。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：扩散每步要看整段</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>单步比较</td><td>40 × 40</td><td>1,600</td></tr><tr><td>8 步累计</td><td>8 × 1,600</td><td><strong>12,800</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：40² = 1,600；1,600×8 = 12,800。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：步数少 5 倍，计算反而多几倍</div>
+          <table><tr><th>对比</th><th>数值</th><th>结论</th></tr><tr><td>步数</td><td>40 → 8</td><td>少 <strong>5×</strong></td></tr><tr><td>注意力总量</td><td>12,800 ÷ 820</td><td>多 <strong>15.6×</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：12,800÷820 ≈ 15.61，即约 15.6 倍。多出来的部分是「每步都重看整段」，它不只抵消了步数的收益，还倒亏 3 倍多（15.6÷5 ≈ 3.1）。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：首字延迟从「等一步」变成「等整段」</div>
+          <table><tr><th>路径</th><th>首字要等</th><th>示意耗时</th></tr><tr><td>自回归</td><td>1 步</td><td>0.4 s</td></tr><tr><td>扩散（8 步）</td><td>8 步</td><td>8 × 0.2 = <strong>1.6 s</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：8×0.2 = 1.6；1.6÷0.4 = 4 倍。步耗时取 0.2 s 为示意值，只用于比较量级；关键结论是「扩散不能边算边吐」。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>有并行解码 → 步数 8 步，但每步全序列前向、总计算约 15.6 倍，且首字延迟约 4 倍；没有（自回归）→ 计算省、能流式，但要 40 步。两边都不是白拿的：一边换延迟，一边换总量。第 5 张看实测到底拿到了什么。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','36-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','36-4')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-36-4" class="llm-section"><button class="llm-btn" onclick="startChat('36-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="36-4"><div class="chat-toolbar"><button onclick="copyChat('36-4')">📋 复制对话</button><button onclick="clearChat('36-4')">🗑 清空</button><button onclick="stopLLM('36-4')" id="stop-btn-36-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('36-4')" id="regenerate-btn-36-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="36-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「15.6 倍」有疑问？比如「为什么不是 5 倍」「实际吞吐会不会好一点」？<br><br>我按 40 token、8 步把每一步的比较次数拆给你看。</div></div><div class="chat-input-row"><textarea data-input="36-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('36-4')}" rows="1" placeholder="例如：为什么步数少了，算得反而更多？"></textarea><button onclick="sendLLM('36-4')">发送</button></div></div></div>
+      <div id="tab-qna-36-4" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('36-4')">🔄 换一批</button></div><div class="qna-list" data-qna="36-4"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 5 ============ -->
+  <div class="card" data-card="36-5">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">LLaDA 8B 到底到了什么水平？</div><div class="card-q-hint">提示：读摘要里那句「和谁比、在什么能力上比、需要什么前提」。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>LLaDA 是「从零训练」的扩散语言模型（Nie 等，2025，arXiv:2502.09992）。摘要给的三条关键信息：① 走的是预训练 + SFT 两阶段；② "LLaDA 8B is competitive with strong LLMs like LLaMA3 8B in in-context learning"；③ "after SFT, exhibits impressive instruction-following abilities"。痛点是：转述时经常只留「媲美 LLaMA3」，把「同规模」「ICL」「SFT 之后」三个限定全部丢掉。</div>
+      <div class="content-section"><p>上一张算清了扩散的代价；这一张看实测：<strong>付了这些代价，换回来什么？</strong></p><p><strong>因为</strong>论文只承诺了三件具体的事，而且每件都带限定：同规模、特定能力、特定阶段。<strong>就像</strong>看体检报告：三项指标各有自己的正常区间，不能拿一项正常就说全身健康。<strong>所以</strong>先把这三句拆开，再判断它够不够用。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第五笔账：三句摘要、三个限定</div>
+        <div class="step"><div class="step-title">Step 1：先看规模对不对齐</div>
+          <table><tr><th>模型</th><th>参数量</th><th>对比是否同规模</th></tr><tr><td>LLaDA</td><td>8B</td><td>是</td></tr><tr><td>LLaMA3</td><td>8B</td><td>是</td></tr><tr><td>规模差</td><td>8B − 8B = <strong>0</strong></td><td>——</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：8B−8B = 0，即同规模对比。这一点很关键：它不是「小模型打赢大模型」，而是「同规模下不输」。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：哪项能力相当、哪项要前提</div>
+          <table><tr><th>能力</th><th>摘要口径</th><th>能直接外推吗</th></tr><tr><td>in-context learning</td><td>与 LLaMA3 8B 相当</td><td>可以，但仅限 ICL</td></tr><tr><td>指令跟随</td><td><strong>SFT 之后</strong>才展现</td><td>不能跳过 SFT 谈</td></tr><tr><td>逆序诗补全</td><td>摘要称超过 GPT-4o</td><td>单项任务，不代表通用</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：三行分别对应「同规模」「需 SFT」「单项反超」。只保留第一行、丢掉后两行的限定，结论就会被quote 成「扩散模型全面媲美主流 LLM」。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：训练阶段数是 2，不是 0</div>
+          <table><tr><th>阶段</th><th>做了什么</th><th>省略会怎样</th></tr><tr><td>预训练</td><td>从零训练扩散目标</td><td>没有语言能力</td></tr><tr><td>SFT</td><td>监督微调</td><td>不会听指令</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：2 个阶段、0 次「直接拿预训练权重就会指令跟随」。所以「扩散模型天然会听指令」是误读——摘要原文把 instruction-following 明确放在 after SFT 之后。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：这套读法怎么复用到下一篇论文</div>
+          <table><tr><th>要核的三件事</th><th>本课示例</th></tr><tr><td>和谁比（规模）</td><td>LLaMA3 8B，8B 对 8B</td></tr><tr><td>在什么能力上比</td><td>ICL；不是全部任务</td></tr><tr><td>有什么前提</td><td>指令跟随需 SFT；逆序是单项</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：三件事缺一件，这个「相当」就不可复现。第 40 课会把这条读法扩成一张五问清单。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>有一手摘要 → 能说清「同规模、ICL 相当、SFT 后听指令」三条边界；没有 → 只记住一句「媲美 LLaMA3」，把它当成通用结论。下一张据此分叉：什么样的任务值得为这套能力付 15.6 倍注意力计算。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','36-5')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','36-5')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-36-5" class="llm-section"><button class="llm-btn" onclick="startChat('36-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="36-5"><div class="chat-toolbar"><button onclick="copyChat('36-5')">📋 复制对话</button><button onclick="clearChat('36-5')">🗑 清空</button><button onclick="stopLLM('36-5')" id="stop-btn-36-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('36-5')" id="regenerate-btn-36-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="36-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「LLaDA 到底什么水平」有疑问？比如「能替代 LLaMA 吗」「逆序诗是什么」？<br><br>我会严格按摘要原文的三条限定回答，不替论文加码。</div></div><div class="chat-input-row"><textarea data-input="36-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('36-5')}" rows="1" placeholder="例如：LLaDA 8B 能直接拿来对话吗？"></textarea><button onclick="sendLLM('36-5')">发送</button></div></div></div>
+      <div id="tab-qna-36-5" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('36-5')">🔄 换一批</button></div><div class="qna-list" data-qna="36-5"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 6 ============ -->
+  <div class="card" data-card="36-6">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">什么任务该选扩散、什么任务不该？</div><div class="card-q-hint">提示：用两个判据分叉——能不能流式吐字、一次要改多大一片。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>判据来自前两张卡的账：扩散的优势是「一次改一大片」，劣势是「不能流式、每步全序列」。所以它天然适合<strong>编辑式</strong>任务（代码修补、表格填充、被遮文本恢复），不适合<strong>实时流式对话</strong>。这是一个由代价结构推出的工程判据，不是厂商结论。</div>
+      <div class="content-section"><p>上一张把论文的边界读清楚了；这一张把边界变成选型判据。</p><p><strong>因为</strong>扩散把「N 步」换成了「少数几步 × 全序列」，所以它的收益只在「一次要改一大片」时出现；而实时对话要的是首字快、能边算边吐，恰好是它最弱的地方。<strong>就像</strong>修图：整块重绘适合扩散，一笔一笔描适合自回归——工具没有优劣，只有匹配。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第六笔账：200 token 的代码补丁，两条路各多久</div>
+        <div class="step"><div class="step-title">Step 1：步数与每步改多少</div>
+          <table><tr><th>路径</th><th>步数</th><th>每步输出</th></tr><tr><td>自回归</td><td>200</td><td>1 token</td></tr><tr><td>扩散</td><td><strong>20</strong></td><td>10 token</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：200÷10 = 20 步；200÷1 = 200 步。步数比 200÷20 = 10 倍。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：首字延迟反而更差</div>
+          <table><tr><th>路径</th><th>用户看到第一个字要等</th><th>示意</th></tr><tr><td>自回归</td><td>1 步</td><td>0.4 s</td></tr><tr><td>扩散</td><td>20 步</td><td>20 × 0.2 = <strong>4.0 s</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：20×0.2 = 4.0；4.0÷0.4 = 10 倍。步耗时沿用第 4 张的 0.2 s 示意值；结论是「步数越少越好」不等于「延迟越低」。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：按任务分叉</div>
+          <table><tr><th>任务</th><th>要流式吗</th><th>一次改多大一片</th><th>该选谁</th></tr><tr><td>代码补丁 / 表格填充</td><td>否</td><td>整段</td><td><strong>扩散</strong></td></tr><tr><td>被遮文档恢复</td><td>否</td><td>多处</td><td><strong>扩散</strong></td></tr><tr><td>实时对话</td><td>是</td><td>逐词</td><td>自回归</td></tr><tr><td>长文流式写作</td><td>是</td><td>逐词</td><td>自回归</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：只要「要流式」这一列为「是」，就选自回归；只要「一次改一大片」且不需要流式，才轮到扩散。两列都满足才值得付 15.6 倍注意力账。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：三个不该选扩散的场景</div>
+          <table><tr><th>场景</th><th>原因</th></tr><tr><td>首字延迟写进 SLA（如 &lt;1 s）</td><td>要等整段，20 步 = 4.0 s</td></tr><tr><td>GPU 预算固定且吃紧</td><td>注意力总量约 15.6 倍</td></tr><tr><td>输出必须严格从左到右可中断</td><td>扩散一次改一片，中途没有稳定的前缀</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：这三条任意一条成立，就不该选扩散；反过来，三条都不成立、且任务是编辑式的，才值得试。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有判据 → 编辑式任务用扩散（步数 1/10、一次改一片），实时对话留自回归（首字 0.4 s）；没有 → 看到「媲美 LLaMA3」就全量替换，结果首字延迟翻 10 倍、算力涨十几倍。下一课换一个方向：如果不想放弃「线性时间」，还有一条路是把注意力换成状态——那是第 37 课的状态空间模型。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','36-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','36-6')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-36-6" class="llm-section"><button class="llm-btn" onclick="startChat('36-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="36-6"><div class="chat-toolbar"><button onclick="copyChat('36-6')">📋 复制对话</button><button onclick="clearChat('36-6')">🗑 清空</button><button onclick="stopLLM('36-6')" id="stop-btn-36-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('36-6')" id="regenerate-btn-36-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="36-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「该不该选扩散」有疑问？比如「我的场景算编辑式吗」「混合用行不行」？<br><br>把你的 SLA 和任务类型告诉我，我按两条判据帮你分。</div></div><div class="chat-input-row"><textarea data-input="36-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('36-6')}" rows="1" placeholder="例如：代码补全，首字能等 2 秒，该用扩散吗？"></textarea><button onclick="sendLLM('36-6')">发送</button></div></div></div>
+      <div id="tab-qna-36-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('36-6')">🔄 换一批</button></div><div class="qna-list" data-qna="36-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <div class="footer-nav">
+    <p style="font-size:14px;">第 36 课完成 · 第六部分「前沿拓展」第二课</p>
+    <a href="#" onclick="switchLesson(35);return false;">← 上一课：决策模型</a>
+    <a href="#" onclick="switchLesson(37);return false;">下一课：状态空间模型 →</a>
+  </div></div>

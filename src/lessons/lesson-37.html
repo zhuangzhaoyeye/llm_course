@@ -1,0 +1,213 @@
+<div class="main-container">
+
+
+  <div class="lesson-intro">
+    <h2>第 37 课：状态空间模型</h2>
+    <p class="subtitle">上一课用「并行解码」换掉了串行步数，但每一步仍要让所有位置两两比较。这一课换一个方向：<strong>能不能不比较，只边读边记？</strong>状态空间模型（state space model，SSM）把 8,192 个位置压进一个固定大小的状态，代价从 L² 降到 L。我们沿着「L² 有多贵 → 怎么只维护一个摘要 → 普通 RNN 为什么会忘 → 线性要付什么代价 → Mamba 实测多快 → 该全换还是混着用」推完。</p>
+
+    <div class="lesson-goal">
+      <div class="goal-label">🎯 学完这 6 步你将能够：</div>
+      <div class="goal-text">① 算出 L² 与 L 的差距（8,192 个 token 是 6,710 万次对 1,050 万次）<br>② 说清「选择性」解决了普通 RNN 的什么病，又新增了什么成本<br>③ 判断哪些任务不该换成 SSM，并解释为什么实际架构多为混合层</div>
+    </div>
+
+    <div class="roadmap">
+      <div class="roadmap-title">🗺 本节推理链（6 步逻辑递进：从「L² 太贵」到「按层混合」）</div>
+      <div class="roadmap-flow">
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">要处理一条 8,192 个 <b>token</b> 的长序列，<b>attention</b> 让每个位置与每个位置比一次，总量是 8,192² = 6,710 万次——<strong>这就要求</strong>先看清这个平方是怎么来的。<b class="rn-key">注意力的代价是 L²</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">既然「<b>注意力的代价是 L²</b>」，<strong>这就要求</strong>换一种读法：边读边把历史压进一个固定大小的状态（<b>hidden state</b>，隐藏状态），每步只更新 16 个数，总代价变成 O(L)。<b class="rn-key">改成维护一个状态</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">既然「<b>改成维护一个状态</b>」，普通 RNN 的固定状态会遗忘——<strong>于是</strong>要把读写门控改成随输入变化（selective 机制），由当前 <b>token</b> 自己决定记什么、忘什么。<b class="rn-key">让门控随输入变化</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">既然「<b>让门控随输入变化</b>」，状态容量仍是硬上限：8,192 个 token 压进 16 个数（512×），要精确找回第 3,000 个词的信号，衰减后只剩约 2.2×10⁻²³——<strong>所以</strong>线性的代价是精确检索变弱。<b class="rn-key">状态容量是硬上限</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">既然「<b>状态容量是硬上限</b>」，<strong>所以</strong>快多少只能看实测：Mamba 推理吞吐是 Transformer 的 5×（每个 <b>token</b> 更快），Mamba-3B 匹敌两倍大的 Transformer（arXiv:2312.00752）。<b class="rn-key">实测吞吐 5×</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">既然「<b>实测吞吐 5×</b>」，但精确检索弱，<strong>所以</strong>多数架构按层混合：每 4 层留 1 层 <b>attention</b>，总成本降到约 2.7 分之一，同时保住部分精确检索。<b class="rn-key">按层混合</b>。</span></div>
+      </div>
+    </div>
+
+    <div class="meta-tags"><span class="meta-tag">状态空间模型</span><span class="meta-tag">选择性机制</span><span class="meta-tag">线性时间</span><span class="meta-tag">扫描算法</span><span class="meta-tag">长序列</span></div>
+  </div>
+
+  <!-- ============ CARD 1 ============ -->
+  <div class="card" data-card="37-1">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">为什么注意力的代价随长度平方涨？</div><div class="card-q-hint">提示：数一数每个 token 要和多少个 token 比一次。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>自注意力的每个位置都要和全部位置算一次相关性。Transformer 原论文（Vaswani 等，2017，arXiv:1706.03762）用 Q·K<sup>T</sup> 一次算完所有位置对，这个矩阵的大小就是 L×L。痛点是：L 从 8,192 涨到 16,384 时，这块计算不是翻倍，而是四倍。</div>
+      <div class="content-section"><p>这是整课的第一问：<strong>平方到底贵在哪？</strong></p><p><strong>因为</strong>注意力要先算一张「谁和谁有多像」的表，行数是 L、列数也是 L。<strong>就像</strong>给 8,192 个人两两握手：人数翻倍，握手次数不是翻倍，而是四倍。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第一笔账：8,192 个 token 的注意力表</div>
+        <div class="step"><div class="step-title">Step 1：一张表有多少格</div>
+          <table><tr><th>序列长度 L</th><th>表的格数 L×L</th><th>相对 2,048</th></tr><tr><td>2,048</td><td>4,194,304</td><td>1×</td></tr><tr><td>8,192</td><td><strong>67,108,864</strong></td><td>16×</td></tr><tr><td>16,384</td><td>268,435,456</td><td>64×</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：2,048² = 4,194,304；8,192² = 67,108,864；16,384² = 268,435,456。长度翻 4 倍，格数翻 16 倍——这就是「平方」。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：长度翻倍，计算量正好四倍</div>
+          <table><tr><th>变化</th><th>算式</th><th>倍数</th></tr><tr><td>8,192 → 16,384</td><td>268,435,456 ÷ 67,108,864</td><td><strong>4×</strong></td></tr><tr><td>2,048 → 8,192</td><td>67,108,864 ÷ 4,194,304</td><td>16×</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：268,435,456÷67,108,864 = 4；67,108,864÷4,194,304 = 16。所以「上下文翻倍」在注意力这一层等于「算力翻四倍」。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：每个 token 平均要和多少 token 比</div>
+          <table><tr><th>口径</th><th>每个 token 的比较次数</th></tr><tr><td>全部（无因果掩码）</td><td>8,192</td></tr><tr><td>只看左侧（因果掩码，平均）</td><td>8,192÷2 = <strong>4,096</strong></td></tr><tr><td>只看最近 256 个</td><td>256</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：8,192÷2 = 4,096。因果掩码省掉一半，但仍然是「随长度线性增长的人均比较次数」，乘上 8,192 个 token 还是平方量级。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>有这张 L×L 表 → 每个位置能直接看到任何位置，检索精确；没有 → 就得不到「任意两点直连」。但表的格数是平方级的：8,192 个 token 就要 6,710 万格。下一张问：能不能不建这张表，只留一个摘要？</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','37-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','37-1')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-37-1" class="llm-section"><button class="llm-btn" onclick="startChat('37-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="37-1"><div class="chat-toolbar"><button onclick="copyChat('37-1')">📋 复制对话</button><button onclick="clearChat('37-1')">🗑 清空</button><button onclick="stopLLM('37-1')" id="stop-btn-37-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('37-1')" id="regenerate-btn-37-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="37-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「为什么是平方」有疑问？比如「KV Cache（存下已算过的 K/V）不是省了吗」「FlashAttention（分块算注意力）算不算解决」？<br><br>我按 8,192 个 token 把格数算给你看。</div></div><div class="chat-input-row"><textarea data-input="37-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('37-1')}" rows="1" placeholder="例如：8,192 个 token 的注意力表有多大？"></textarea><button onclick="sendLLM('37-1')">发送</button></div></div></div>
+      <div id="tab-qna-37-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('37-1')">🔄 换一批</button></div><div class="qna-list" data-qna="37-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 2 ============ -->
+  <div class="card" data-card="37-2">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">能不能只维护一个「读到现在的摘要」？</div><div class="card-q-hint">提示：想 RNN——每读一个词，更新一次状态，状态大小固定。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>状态空间模型（state space model，SSM）用 h<sub>t</sub> = A·h<sub>t−1</sub> + B·x<sub>t</sub> 描述「边读边更新」：h 是隐藏状态（hidden state），A 决定旧信息留多少，B 决定新输入写多少。它来自控制论，S4（Gu 等，2021）把它带进序列建模，Mamba（Gu 与 Dao，2023，arXiv:2312.00752）做了关键改造。痛点是：状态大小固定，读多长的序列都不涨。</div>
+      <div class="content-section"><p>上一张算出注意力的表是 8,192×8,192；这一张问：<strong>不建表，只留一个摘要行不行？</strong></p><p><strong>因为</strong>只要能用一个固定向量概括「读到现在的内容」，每来一个 token 只更新这个向量，就不需要保存全部历史。<strong>就像</strong>读长篇小说时做读书笔记：不背原文，只维护一页「目前发生了什么」——书再长，笔记还是那一页。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第二笔账：每个 token 只算 1,280 次乘加</div>
+        <div class="step"><div class="step-title">Step 1：一次状态更新要多少运算</div>
+          <table><tr><th>项</th><th>形状</th><th>乘加次数</th></tr><tr><td>A·h<sub>t−1</sub></td><td>16×16</td><td>256</td></tr><tr><td>B·x<sub>t</sub></td><td>16×64</td><td>1,024</td></tr><tr><td>合计</td><td>——</td><td><strong>1,280</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：16×16 = 256；16×64 = 1,024；256+1,024 = 1,280。状态维度取 16、输入维度取 64 是示意，只为把账算干净（真实模型大得多，但「与长度无关」这个性质不变）。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：8,192 个 token 的总代价</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>SSM 总乘加</td><td>1,280×8,192</td><td><strong>10,485,760</strong></td></tr><tr><td>注意力总格数</td><td>8,192²</td><td>67,108,864</td></tr><tr><td>比值</td><td>67,108,864÷10,485,760</td><td><strong>6.4×</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：1,280×8,192 = 10,485,760；67,108,864÷10,485,760 = 6.4。SSM 是「每个 token 固定 1,280 次」，注意力是「每个 token 与全序列比」。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：状态大小与序列长度脱钩</div>
+          <table><tr><th>序列长度</th><th>SSM 的状态大小</th><th>注意力的 KV 条目</th></tr><tr><td>1,024</td><td>16</td><td>1,024</td></tr><tr><td>8,192</td><td><strong>16</strong></td><td>8,192</td></tr><tr><td>65,536</td><td><strong>16</strong></td><td>65,536</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术无关的一条观察：SSM 的状态是 16 个数，读 8 倍长的序列还是 16 个数；注意力要留的条目与长度同增。这就是「线性时间」的来源。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>有固定状态 → 总代价 O(L)，8,192 个 token 比注意力省 6.4 倍，显存不随长度涨；没有 → 只能留着全部历史做两两比较。但「摘要」必然丢细节，而且普通 RNN 的 A 是固定的——下一张看这个固定的 A 为什么会遗忘。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','37-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','37-2')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-37-2" class="llm-section"><button class="llm-btn" onclick="startChat('37-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="37-2"><div class="chat-toolbar"><button onclick="copyChat('37-2')">📋 复制对话</button><button onclick="clearChat('37-2')">🗑 清空</button><button onclick="stopLLM('37-2')" id="stop-btn-37-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('37-2')" id="regenerate-btn-37-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="37-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「只维护一个状态」有疑问？比如「和 RNN 有什么区别」「16 个数装得下吗」？<br><br>我把每 token 的运算量拆开算给你看。</div></div><div class="chat-input-row"><textarea data-input="37-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('37-2')}" rows="1" placeholder="例如：状态只有 16 维，怎么记住前文？"></textarea><button onclick="sendLLM('37-2')">发送</button></div></div></div>
+      <div id="tab-qna-37-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('37-2')">🔄 换一批</button></div><div class="qna-list" data-qna="37-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 3 ============ -->
+  <div class="card" data-card="37-3">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">普通 RNN 会遗忘，SSM 改了什么让「记什么」可学？</div><div class="card-q-hint">提示：普通 RNN 的衰减比例是固定的——遇到「必须记住」的内容时会怎样？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>Mamba 的摘要原文点出了关键："simply letting the SSM parameters be functions of the input addresses their weakness with discrete modalities, allowing the model to selectively propagate or forget information along the sequence length dimension depending on the current token." 也就是说：A、B、C 不再是与输入无关的固定矩阵，而是随当前 token 变化。<strong>选择性机制</strong>（selective mechanism）就是这件事。</div>
+      <div class="content-section"><p>上一张把历史压成了一个 16 维状态；这一张问：<strong>它凭什么不在长序列里忘光？</strong></p><p><strong>因为</strong>普通 RNN 的 A 是固定的：每一步都按同一个比例保留旧状态，遇到重要信息也没法「多记一点」。<strong>就像</strong>录音笔固定按 0.9 倍音量衰减：不管这句话重不重要，都在同样地变小声。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第三笔账：固定衰减 vs 由输入决定</div>
+        <div class="step"><div class="step-title">Step 1：固定衰减传 100 步还剩多少</div>
+          <table><tr><th>每步保留比例</th><th>传 100 步后</th><th>传 1,000 步后</th></tr><tr><td>0.99</td><td>0.366</td><td>约 4.3×10⁻⁵</td></tr><tr><td>0.90</td><td>2.66×10⁻⁵</td><td>约 10⁻⁴⁶</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.9¹⁰⁰ = 2.66×10⁻⁵；0.99¹⁰⁰ ≈ 0.366。固定比例意味着「重不重要都一样衰减」，这就是普通 RNN 的病根。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：让门控随输入变化，多花多少</div>
+          <table><tr><th>项</th><th>乘加次数/ token</th></tr><tr><td>原状态更新（A·h + B·x）</td><td>1,280</td></tr><tr><td>额外算 B、C 的输入相关投影</td><td>2,048</td></tr><tr><td>合计</td><td><strong>3,328</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：2×(16×64) = 2,048；1,280+2,048 = 3,328。选择性的代价是运算量变成原来的 2.6 倍（3,328÷1,280 = 2.6，即多 1.6 倍）。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：加了选择性，还比注意力便宜吗</div>
+          <table><tr><th>路径</th><th>8,192 token 总量</th><th>相对注意力</th></tr><tr><td>注意力</td><td>67,108,864</td><td>1×</td></tr><tr><td>普通 SSM</td><td>10,485,760</td><td>0.156×</td></tr><tr><td>选择性 SSM</td><td>27,262,976</td><td><strong>0.406×</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：3,328×8,192 = 27,262,976；27,262,976÷67,108,864 ≈ 0.406，即仍只要注意力的 40.6%（省约 2.5 倍）。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>有选择性 → 模型能对重要 token「多记」、对噪声「快忘」，代价是运算量 2.6 倍（仍比注意力省 2.5 倍）；没有 → 固定 A 一律衰减，长序列必然忘。但选择性只是让「记什么」可学，没扩大状态的容量——下一张算这个硬上限。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','37-3')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','37-3')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-37-3" class="llm-section"><button class="llm-btn" onclick="startChat('37-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="37-3"><div class="chat-toolbar"><button onclick="copyChat('37-3')">📋 复制对话</button><button onclick="clearChat('37-3')">🗑 清空</button><button onclick="stopLLM('37-3')" id="stop-btn-37-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('37-3')" id="regenerate-btn-37-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="37-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「选择性机制」有疑问？比如「A 怎么能随输入变」「和 LSTM 的门控有什么不同」？<br><br>我会把固定衰减与输入相关衰减放在同一张表里比。</div></div><div class="chat-input-row"><textarea data-input="37-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('37-3')}" rows="1" placeholder="例如：选择性 SSM 和 LSTM 的门控差在哪？"></textarea><button onclick="sendLLM('37-3')">发送</button></div></div></div>
+      <div id="tab-qna-37-3" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('37-3')">🔄 换一批</button></div><div class="qna-list" data-qna="37-3"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 4 ============ -->
+  <div class="card" data-card="37-4">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">省了 L²，为什么反而找不回第 3,000 个词？</div><div class="card-q-hint">提示：一整段原文压进固定大小的状态，丢掉的是什么？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>固定大小的状态必然是有损压缩：8,192 个 token 的信息压进 16 个数，压缩比 512×。Mamba 摘要里还提到一个工程后果：选择性让卷积不再适用，于是作者设计了 "a hardware-aware parallel algorithm in recurrent mode"——也就是<strong>扫描算法</strong>（scan），训练时靠它并行，而不是靠矩阵乘法。</div>
+      <div class="content-section"><p>上一张让「记什么」变得可学；这一张问：<strong>记得再聪明，装不下怎么办？</strong></p><p><strong>因为</strong>状态固定为 16 个数，无论序列多长，能保留的独立信息量都被这 16 个数卡住。<strong>所以</strong>「第 3,000 个词具体是什么」这类精确检索，必然被后来的信息挤掉。<strong>就像</strong>把 8,192 页书压成一页摘要：主题还在，原句没了。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第四笔账：512 倍压缩与 10⁻²³ 衰减</div>
+        <div class="step"><div class="step-title">Step 1：压缩比</div>
+          <table><tr><th>项</th><th>数值</th></tr><tr><td>序列位置</td><td>8,192</td></tr><tr><td>状态维度</td><td>16</td></tr><tr><td>压缩比</td><td>8,192÷16 = <strong>512×</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：8,192÷16 = 512。压缩比越大，越不可能逐字找回原文。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：第 3,000 个词的信号还能传多远</div>
+          <table><tr><th>每步保留</th><th>要走多少步</th><th>传到末尾的强度</th></tr><tr><td>0.99</td><td>5,192</td><td>约 2.2×10⁻²³</td></tr><tr><td>0.999</td><td>5,192</td><td>约 5.5×10⁻³</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.99<sup>5192</sup> ≈ 2.18×10⁻²³；0.999<sup>5192</sup> ≈ 0.0055。边界：每步只保留 0.99（即每步丢 1%）时，5,192 步后只剩 2.2×10⁻²³，早期信息在数值上已经等于消失；每步保留 0.999 时还剩 5.5×10⁻³——这就是「大海捞针」任务上 SSM 吃力的原因。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：为什么训练不能直接并行</div>
+          <table><tr><th>路径</th><th>怎么并行</th><th>代价</th></tr><tr><td>注意力</td><td>一次矩阵乘算全部位置</td><td>L² 计算</td></tr><tr><td>选择性 SSM</td><td>沿序列做扫描（scan）</td><td>L 步依赖链 + 额外实现</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术无关的一条因果：h<sub>t</sub> 依赖 h<sub>t−1</sub>，这本身就是一条链；Mamba 用硬件感知的扫描算法把它并行化，但并行的是「扫描」而不是「矩阵乘」——这是工程上必须自己实现的原因。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>有固定状态 → 显存与算力都线性，长序列便宜；没有 → 精确检索弱：512× 压缩 + 2.2×10⁻²³ 的衰减，早期细节基本找不回。这不是实现问题，是容量问题。下一张看实测到底快多少、质量差多少。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','37-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','37-4')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-37-4" class="llm-section"><button class="llm-btn" onclick="startChat('37-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="37-4"><div class="chat-toolbar"><button onclick="copyChat('37-4')">📋 复制对话</button><button onclick="clearChat('37-4')">🗑 清空</button><button onclick="stopLLM('37-4')" id="stop-btn-37-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('37-4')" id="regenerate-btn-37-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="37-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「线性的代价」有疑问？比如「大海捞针为什么难」「扫描算法是什么」？<br><br>我按 8,192 个位置、16 维状态把压缩账算给你看。</div></div><div class="chat-input-row"><textarea data-input="37-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('37-4')}" rows="1" placeholder="例如：状态只有 16 维，怎么找回第 3000 个词？"></textarea><button onclick="sendLLM('37-4')">发送</button></div></div></div>
+      <div id="tab-qna-37-4" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('37-4')">🔄 换一批</button></div><div class="qna-list" data-qna="37-4"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 5 ============ -->
+  <div class="card" data-card="37-5">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">Mamba 实测能快多少？</div><div class="card-q-hint">提示：找摘要里的吞吐倍数与同规模对比，注意它们各自的口径。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>Mamba 摘要给了两句可核查的读数："Mamba enjoys fast inference (5× higher throughput than Transformers) and linear scaling in sequence length"，以及 "our Mamba-3B model outperforms Transformers of the same size and matches Transformers twice its size"。一句是吞吐（每秒能吐多少 <b>token</b>），一句是同规模与两倍规模的对比，口径不同，不能混着引（Gu 与 Dao，2023，arXiv:2312.00752）。</div>
+      <div class="content-section"><p>上一张算清了容量代价；这一张看实测：<strong>这些代价换回了多少速度？</strong></p><p><strong>因为</strong>摘要只承诺两件事——推理吞吐 5×、3B 匹敌两倍大的模型——所以引用时必须把「吞吐」和「质量」分开说。<strong>就像</strong>买车看两个指标：百公里加速和最高时速，不能拿一个数概括整辆车。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第五笔账：两个读数、两种口径</div>
+        <div class="step"><div class="step-title">Step 1：吞吐 5× 是与谁比</div>
+          <table><tr><th>项</th><th>摘要口径</th><th>可否外推</th></tr><tr><td>推理吞吐</td><td>5× higher than Transformers</td><td>是，但依赖实现与硬件</td></tr><tr><td>序列长度</td><td>线性扩展</td><td>是（结构性质）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：5× 是「同等条件下吞吐」的读数，不是「训练快 5 倍」，也不是「延迟低 5 倍」。引用时必须带上「推理吞吐」这个限定。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：3B 匹敌两倍大，等于多少效率</div>
+          <table><tr><th>模型</th><th>参数量</th><th>对比</th></tr><tr><td>Mamba</td><td>3B</td><td>——</td></tr><tr><td>对照 Transformer</td><td>6B</td><td>3B×2 = 6B</td></tr><tr><td>参数效率</td><td>6B÷3B = <strong>2×</strong></td><td>同质量下参数少一半</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：3B×2 = 6B；6B÷3B = 2。注意这是「同质量下参数效率 2×」，不是「能力是两倍」——摘要原句是「同规模 outperforms、两倍规模 matches」——两个动词对应两个对照组，不能合并成一个「更强」。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：两个读数能不能相乘</div>
+          <table><tr><th>组合方式</th><th>结果</th><th>是否成立</th></tr><tr><td>吞吐 5× × 参数效率 2×</td><td>10×</td><td><strong>不能</strong>（口径不同）</td></tr><tr><td>分别陈述</td><td>5× 吞吐；3B 匹敌 6B</td><td>可以</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：5×2 = 10，但这个 10 没有对应任何论文读数。把「吞吐」和「参数效率」相乘是常见的引用错误——两者测的不是同一件事。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：自己场景该怎么估</div>
+          <table><tr><th>场景</th><th>该用哪个读数</th><th>还要补什么</th></tr><tr><td>长序列、吞吐受限</td><td>5× 吞吐</td><td>自己的硬件实测</td></tr><tr><td>显存受限</td><td>线性扩展</td><td>状态大小 × 层数</td></tr><tr><td>需要精确检索</td><td>两个都不够</td><td>补「大海捞针」评测</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：论文读数只能当「方向证据」，落到预算必须用自己的硬件与评测集复测（第 33 课、第 19 课）。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>有一手摘要 → 5× 吞吐、3B 匹敌 6B 是两个可核查的读数；没有 → 被转述成「Mamba 快 10 倍还更强」。下一张据此分叉：既然吞吐赢、精确检索弱，那该全换还是混着用？</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','37-5')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','37-5')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-37-5" class="llm-section"><button class="llm-btn" onclick="startChat('37-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="37-5"><div class="chat-toolbar"><button onclick="copyChat('37-5')">📋 复制对话</button><button onclick="clearChat('37-5')">🗑 清空</button><button onclick="stopLLM('37-5')" id="stop-btn-37-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('37-5')" id="regenerate-btn-37-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="37-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「5× 和 3B 匹敌 6B」有疑问？比如「能说快 10 倍吗」「吞吐和延迟是一回事吗」？<br><br>我按摘要原文的两个口径拆开讲。</div></div><div class="chat-input-row"><textarea data-input="37-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('37-5')}" rows="1" placeholder="例如：Mamba 是不是又快又强？"></textarea><button onclick="sendLLM('37-5')">发送</button></div></div></div>
+      <div id="tab-qna-37-5" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('37-5')">🔄 换一批</button></div><div class="qna-list" data-qna="37-5"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 6 ============ -->
+  <div class="card" data-card="37-6">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">该全换还是混着用？</div><div class="card-q-hint">提示：想「哪些层需要精确检索、哪些层只需摘要」。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>混合层（hybrid）思路：把大部分层换成 SSM，只在少数层保留 attention，用少量平方计算换回精确检索能力。这是由「SSM 省算力、attention 保检索」两条结构性质推出的折中，不是厂商结论；具体比例要按任务测。</div>
+      <div class="content-section"><p>上一张确认 SSM 吞吐赢、精确检索弱；这一张问：<strong>能不能只留几层注意力？</strong></p><p><strong>因为</strong>不是每一层都需要「精确找回第 3,000 个词」——大量层只做局部模式与摘要。<strong>所以</strong>按层分配：多数层用 SSM 省钱，少数层用 attention 兜住检索。<b>就像</b>团队里多数人负责写摘要、留一个人专管翻原始记录。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第六笔账：4 层里留 1 层注意力</div>
+        <div class="step"><div class="step-title">Step 1：每 4 层的成本</div>
+          <table><tr><th>层型</th><th>层数</th><th>每层成本</th><th>小计</th></tr><tr><td>attention</td><td>1</td><td>67.1M</td><td>67.1M</td></tr><tr><td>SSM</td><td>3</td><td>10.5M</td><td>31.5M</td></tr><tr><td>合计</td><td>4</td><td>——</td><td><strong>98.6M</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：67.1M+3×10.5M = 98.6M（数值取 8,192 token 的一层成本，M 表示百万）。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：与全注意力比</div>
+          <table><tr><th>方案</th><th>4 层总成本</th><th>相对全注意力</th></tr><tr><td>全 attention</td><td>4×67.1M = 268.4M</td><td>1×</td></tr><tr><td>1:3 混合</td><td>98.6M</td><td><strong>0.367×</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：98.6÷268.4 ≈ 0.367，即省约 2.7 倍；而全 SSM 是 4×10.5M = 42M，省 6.4 倍。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：留 1 层能保住多少检索</div>
+          <table><tr><th>方案</th><th>精确检索层数</th><th>成本倍数</th></tr><tr><td>全 attention</td><td>全部</td><td>1×</td></tr><tr><td>1:3 混合</td><td>1/4 的层</td><td>0.367×</td></tr><tr><td>全 SSM</td><td>0 层</td><td>0.156×</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：混合相当于「用 1/4 的检索层 + 3/4 的摘要层」，在成本与能力之间取中间点；具体留几层要靠「大海捞针」类评测定，不能照抄 1:3。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：什么任务不该换</div>
+          <table><tr><th>任务特征</th><th>为什么</th></tr><tr><td>必须逐字引用长文档</td><td>512× 压缩后无法逐字找回</td></tr><tr><td>长对话里要精确回溯某句</td><td>早期信号衰减到 10⁻²³ 量级</td></tr><tr><td>序列很短（&lt;512）</td><td>L² 本来就不贵，省的有限</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：三条任意一条成立，就别全换；短序列场景下 SSM 的收益最小（512² 只有 26 万格）。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有混合方案 → 成本降到 0.367×，还留着 1/4 的精确检索层；没有 → 要么全 attention（贵 2.7 倍），要么全 SSM（大文档精确回溯失效）。下一课换问题：两个各自微调过的模型，能不能不重训就合成一个——那是模型合并。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','37-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','37-6')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-37-6" class="llm-section"><button class="llm-btn" onclick="startChat('37-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="37-6"><div class="chat-toolbar"><button onclick="copyChat('37-6')">📋 复制对话</button><button onclick="clearChat('37-6')">🗑 清空</button><button onclick="stopLLM('37-6')" id="stop-btn-37-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('37-6')" id="regenerate-btn-37-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="37-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「全换还是混合」有疑问？比如「留几层合适」「短序列要不要换」？<br><br>把你的序列长度和任务类型告诉我，我按两笔账帮你分。</div></div><div class="chat-input-row"><textarea data-input="37-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('37-6')}" rows="1" placeholder="例如：8K 上下文做长文问答，该混合还是全 SSM？"></textarea><button onclick="sendLLM('37-6')">发送</button></div></div></div>
+      <div id="tab-qna-37-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('37-6')">🔄 换一批</button></div><div class="qna-list" data-qna="37-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <div class="footer-nav">
+    <p style="font-size:14px;">第 37 课完成 · 第六部分「前沿拓展」第三课</p>
+    <a href="#" onclick="switchLesson(36);return false;">← 上一课：扩散语言模型</a>
+    <a href="#" onclick="switchLesson(38);return false;">下一课：模型合并 →</a>
+  </div></div>

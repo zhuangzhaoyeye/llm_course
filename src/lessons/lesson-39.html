@@ -1,0 +1,217 @@
+<div class="main-container">
+
+
+  <div class="lesson-intro">
+    <h2>第 39 课：机制可解释性</h2>
+    <p class="subtitle">前几课都在改模型的外部行为；这一课往里看：<strong>模型内部到底在表示什么？</strong>单个神经元对多个无关概念都亮，说明「一个神经元 = 一个概念」这个假设不成立。稀疏自编码器（sparse autoencoder，SAE）把激活拆成远多于维度的稀疏特征，让「概念」第一次变得可命名、可引导。我们沿着「神经元为什么不可解释 → 怎么拆 → 稀疏靠什么 → 能扩多大 → 找到特征能干什么 → 边界在哪」推完。</p>
+
+    <div class="lesson-goal">
+      <div class="goal-label">🎯 学完这 6 步你将能够：</div>
+      <div class="goal-text">① 说清多义性与叠加假设，并用「特征数 / 维度」解释字典为什么要过完备<br>② 说清 L1 与每 token 活跃特征数如何共同保证稀疏<br>③ 说清「找到特征」与「证明因果」之间还差什么</div>
+    </div>
+
+    <div class="roadmap">
+      <div class="roadmap-title">🗺 本节推理链（6 步逻辑递进：从「神经元多义」到「因果边界」）</div>
+      <div class="roadmap-flow">
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">要解释模型在做什么，最直接的做法是看单个神经元——但一个神经元会对多个无关概念响应（多义性），<strong>这就要求</strong>先接受「同一组 <b>representation</b> 里叠着多个概念」。<b class="rn-key">神经元本身是多义的</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">既然「<b>神经元本身是多义的</b>」，n 维空间就能装下远多于 n 个概念（叠加假设）——<strong>所以</strong>要用一个更宽的字典把概念拆开：d 维激活映射到 m 维特征（m ≫ d），每个 <b>token</b> 只亮少数几个。<b class="rn-key">用过完备字典拆开</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">既然「<b>用过完备字典拆开</b>」，字典必须稀疏才可读——<strong>所以</strong>要加 L1 惩罚，让每个 <b>token</b> 只允许少数特征同时亮，否则拆出来的仍是稠密混合。<b class="rn-key">用 L1 逼出稀疏</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">既然「<b>用 L1 逼出稀疏</b>」，这套方法能扩多大要实测，<strong>于是</strong>看三个 SAE 分别 1M / 4M / 34M 个特征，4M 档约 35% 是死特征、每 <b>token</b> 活跃不到 300 个（arXiv:2605.29358 §1.2）。<b class="rn-key">规模能扩到生产模型</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">既然「<b>规模能扩到生产模型</b>」，找到的特征在残差流（residual stream）里就可命名、跨语言跨模态，还能用来引导（steer）模型行为——<strong>于是</strong>可解释性第一次变成可操作的旋钮。<b class="rn-key">特征可解释也可引导</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">既然「<b>特征可解释也可引导</b>」，但特征清单不等于回路：要证明「这个特征导致某个 <b>token</b> 的这个输出」，还得做干预实验，而论文自己也说缺乏严格评估方法——<strong>所以</strong>边界在因果。<b class="rn-key">特征表不等于因果回路</b>。</span></div>
+      </div>
+    </div>
+
+    <div class="meta-tags"><span class="meta-tag">多义性</span><span class="meta-tag">叠加假设</span><span class="meta-tag">稀疏自编码器</span><span class="meta-tag">特征引导</span><span class="meta-tag">因果干预</span></div>
+  </div>
+
+  <!-- ============ CARD 1 ============ -->
+  <div class="card" data-card="39-1">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">为什么单个神经元不可解释？</div><div class="card-q-hint">提示：想「一个神经元在多少种语境下都会亮」。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>多义性（polysemanticity）：同一个神经元对多个无关概念都有响应。叠加假设（superposition hypothesis）认为模型用 n 维表示（representation）远多于 n 个概念——Anthropic 的《Scaling Monosemanticity》（Templeton 等，2024；arXiv 版 2026，arXiv:2605.29358）把它作为提取特征的前提。痛点是：如果概念是叠着放的，逐神经元看就永远看不出一条清晰的语义。</div>
+      <div class="content-section"><p>这是整课的第一问：<strong>为什么看单个神经元会看不懂？</strong></p><p><strong>因为</strong>一个神经元同时被多个概念驱动，你找不到一句话概括它。<strong>就像</strong>一个开关同时控制客厅灯、走廊灯和车库门：你没法说它是「客厅开关」，只能说它「碰巧一起管了三件事」。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第一笔账：n 维空间里塞了多少概念</div>
+        <div class="step"><div class="step-title">Step 1：一个神经元的响应</div>
+          <table><tr><th>语境</th><th>该神经元激活</th><th>相关概念</th></tr><tr><td>谈到代码报错</td><td>0.82</td><td>错误</td></tr><tr><td>谈到讽刺语气</td><td>0.76</td><td>讽刺</td></tr><tr><td>谈到法律条款</td><td>0.71</td><td>条款</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：三个语境毫不相关，激活却都高——这不是「一个概念」，而是至少三个概念共用这一个出口。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：叠加能装多少</div>
+          <table><tr><th>项</th><th>数值（示意）</th></tr><tr><td>层维度 d</td><td>512</td></tr><tr><td>若一个神经元平均承载概念</td><td>4 个</td></tr><tr><td>可表达的概念位</td><td>512×4 = <strong>2,048</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：512×4 = 2,048，是维度数的 4 倍。这就是叠加：用 512 个方向装 2,048 个概念位——代价是每个方向都不再「纯」。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：为什么叠加一定带来干扰</div>
+          <table><tr><th>概念数</th><th>正交方向数</th><th>是否必须叠加</th></tr><tr><td>≤512</td><td>512</td><td>否（可一一对应）</td></tr><tr><td>2,048</td><td>512</td><td><strong>是</strong></td></tr><tr><td>10,000</td><td>512</td><td>是（干扰更强）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：512 维空间最多 512 个两两正交方向；要装 2,048 个概念，平均每个方向叠 4 个——这 4 个概念在同一组权重上互相干扰。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>逐神经元看 → 每条解释都不干净（一个出口管 3 件事）；承认叠加 → 才能去找「一个方向 = 一个概念」的稀疏表示。下一张问：既然概念是叠着放的，能不能用更宽的字典把它们拆开？</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','39-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','39-1')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-39-1" class="llm-section"><button class="llm-btn" onclick="startChat('39-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="39-1"><div class="chat-toolbar"><button onclick="copyChat('39-1')">📋 复制对话</button><button onclick="clearChat('39-1')">🗑 清空</button><button onclick="stopLLM('39-1')" id="stop-btn-39-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('39-1')" id="regenerate-btn-39-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="39-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「神经元为什么不可解释」有疑问？比如「多义性有多普遍」「叠加是什么意思」？<br><br>我用 512 维、4 个概念的例子把叠加算给你看。</div></div><div class="chat-input-row"><textarea data-input="39-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('39-1')}" rows="1" placeholder="例如：一个神经元怎么会管三件事？"></textarea><button onclick="sendLLM('39-1')">发送</button></div></div></div>
+      <div id="tab-qna-39-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('39-1')">🔄 换一批</button></div><div class="qna-list" data-qna="39-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 2 ============ -->
+  <div class="card" data-card="39-2">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">如果概念比神经元多，怎么把它们拆出来？</div><div class="card-q-hint">提示：想「用一个更宽的层 + 强制稀疏」。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>稀疏自编码器（sparse autoencoder，SAE）是一个「宽字典」：编码器把 d 维激活映射到 m 维特征（m ≫ d），解码器再从稀疏特征重建原激活。Anthropic 用它从 Claude 3 Sonnet 的残差流（残差流 = 每层都读写的那条主干向量）里提取特征，摘要原文："We trained sparse autoencoders with up to 34 million features on the model's middle layer residual stream, using scaling laws to guide hyperparameter selection."</div>
+      <div class="content-section"><p>上一张确认概念是叠着放的；这一张问：<strong>怎么把叠着的概念拆开？</strong></p><p><strong>因为</strong>叠加的本质是「方向不够用」，那就借一组更多的方向（字典），并强制每次只用少数几个。<strong>就像</strong>把一杯混合果汁倒进 8 个标注清楚的格子：总量不变，但每格只装一种味道。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第二笔账：8 倍过完备字典</div>
+        <div class="step"><div class="step-title">Step 1：字典有多宽</div>
+          <table><tr><th>项</th><th>数值（示意）</th></tr><tr><td>激活维度 d</td><td>512</td></tr><tr><td>特征数 m</td><td>4,096</td></tr><tr><td>过完备倍数 m÷d</td><td><strong>8×</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：4,096÷512 = 8。字典比原空间宽 8 倍，才有空间把叠在一起的概念分到不同方向。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：每次只亮几个</div>
+          <table><tr><th>项</th><th>数值（示意）</th></tr><tr><td>每个 token 允许亮的特征</td><td>32 个</td></tr><tr><td>占字典比例</td><td>32÷4,096 = <strong>0.78%</strong></td></tr><tr><td>其余</td><td>4,064 个置零</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：32÷4,096 ≈ 0.0078，即 0.78%。这里的 32/4,096 是为好算的示意比例；论文 4M 档是每 token &lt;300（下一张给真实读数）。稀疏的意思是「绝大多数特征不参与解释这个 token」——这样单个特征才可能对应单一概念。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：重建要求「拆得开还得拼得回」</div>
+          <table><tr><th>方向</th><th>变换</th><th>形状</th></tr><tr><td>编码</td><td>x → 稀疏码 z</td><td>512 → 4,096</td></tr><tr><td>解码</td><td>z → x̂</td><td>4,096 → 512</td></tr><tr><td>损失</td><td>重建误差 + L1</td><td>——</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：只稀疏不重建，字典可以随便编；只重建不稀疏，又回到稠密混合。两个约束必须同时成立，拆出来的特征才有意义。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>有 SAE → 512 维激活被拆成 4,096 个候选方向，每个 token 只用 32 个（0.78%），特征开始可命名；没有 → 只能逐神经元看，解释始终是混合的。但「稀疏」不是免费的，下一张看 L1 怎么逼出来、代价是什么。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','39-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','39-2')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-39-2" class="llm-section"><button class="llm-btn" onclick="startChat('39-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="39-2"><div class="chat-toolbar"><button onclick="copyChat('39-2')">📋 复制对话</button><button onclick="clearChat('39-2')">🗑 清空</button><button onclick="stopLLM('39-2')" id="stop-btn-39-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('39-2')" id="regenerate-btn-39-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="39-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「过完备字典」有疑问？比如「为什么要 8 倍宽」「重建误差怎么算」？<br><br>我用 512→4,096、32 个非零的例子把账算给你看。</div></div><div class="chat-input-row"><textarea data-input="39-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('39-2')}" rows="1" placeholder="例如：特征数比维度多，为什么不会更乱？"></textarea><button onclick="sendLLM('39-2')">发送</button></div></div></div>
+      <div id="tab-qna-39-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('39-2')">🔄 换一批</button></div><div class="qna-list" data-qna="39-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 3 ============ -->
+  <div class="card" data-card="39-3">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">稀疏靠什么保证？</div><div class="card-q-hint">提示：想 L1 惩罚与「每个 token 只允许少数特征亮」。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>稀疏由两项约束共同保证：损失里的 L1 惩罚（把激活绝对值之和压小），以及每个 token 的活跃特征数（L0）目标。Anthropic 论文 §1.2 给出的口径是 L1 系数取 5、每 token 活跃特征数远小于特征总数；到生产规模时，三档 SAE 每 token 活跃都不到 300 个（arXiv:2605.29358 §1.2 与附表；论文原值 1,048,576 / 4,194,304 / 33,554,432，本课取整为 1M / 4M / 34M）。</div>
+      <div class="content-section"><p>上一张把字典做宽了；这一张问：<strong>宽字典凭什么不变成「每个特征都亮一点」？</strong></p><p><strong>因为</strong>如果没有任何惩罚，编码器会把一个激活摊到几千个特征上，虽然重建误差小，但每个特征都只是一点点，仍然不可读。<strong>所以</strong>必须用 L1 让「多用特征」变贵——<strong>就像</strong>按总重量收费：摊得越散不改变总价，所以还要再加一条「限盘数」，才能逼出「只拿几样、每样都重」。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第三笔账：L1 与活跃数怎么一起压</div>
+        <div class="step"><div class="step-title">Step 1：L1 惩罚在算什么</div>
+          <table><tr><th>稀疏码</th><th>绝对值之和</th><th>L1 惩罚（系数 5）</th></tr><tr><td>[0.8, 0.2, 0, …]</td><td>1.0</td><td>5.0</td></tr><tr><td>[0.4, 0.3, 0.3, …]</td><td>1.0</td><td>5.0</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：系数 5 见论文 §1.2；两种码的 L1 相同，但第二种摊在更多特征上——所以 L1 还要配合「活跃数」目标，才能逼出「少数几个大值」而不是「很多小值」。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：生产规模的活跃数</div>
+          <table><tr><th>特征总数</th><th>每 token 活跃</th><th>占比</th></tr><tr><td>4,000,000</td><td>&lt; 300</td><td>0.0075%</td></tr><tr><td>34,000,000</td><td>&lt; 300</td><td>0.00088%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：300÷4,000,000 = 0.000075（0.0075%）；300÷34,000,000 ≈ 0.0000088（0.00088%）。特征越多，单个 token 用到的比例越小，可读性才守得住。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：代价——死特征</div>
+          <table><tr><th>特征总数</th><th>死特征比例</th><th>死特征数</th></tr><tr><td>4M 档</td><td>约 35%</td><td>约 1,400,000</td></tr><tr><td>34M 档</td><td>约 65%</td><td>约 22,100,000</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：4,000,000×0.35 = 1,400,000；34,000,000×0.65 = 22,100,000。死特征 = 几乎从不在任何 token 上激活的特征，等于白占字典位——这是稀疏训练的典型代价（论文 §1.2 口径）。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>有 L1 + 活跃数约束 → 每 token 只亮不到 300 个（4M 档 0.0075%），特征可读；没有 → 激活摊薄到几千个特征上，字典再宽也读不出概念。代价是约 35% 的特征变成死特征。下一张看这套方法能不能扩到生产规模。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','39-3')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','39-3')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-39-3" class="llm-section"><button class="llm-btn" onclick="startChat('39-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="39-3"><div class="chat-toolbar"><button onclick="copyChat('39-3')">📋 复制对话</button><button onclick="clearChat('39-3')">🗑 清空</button><button onclick="stopLLM('39-3')" id="stop-btn-39-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('39-3')" id="regenerate-btn-39-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="39-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「L1 与活跃数」有疑问？比如「L1 系数 5 怎么来的」「死特征能不能救」？<br><br>我用 4M 特征、300 活跃、35% 死特征的数算给你看。</div></div><div class="chat-input-row"><textarea data-input="39-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('39-3')}" rows="1" placeholder="例如：为什么特征越多，死特征越多？"></textarea><button onclick="sendLLM('39-3')">发送</button></div></div></div>
+      <div id="tab-qna-39-3" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('39-3')">🔄 换一批</button></div><div class="qna-list" data-qna="39-3"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 4 ============ -->
+  <div class="card" data-card="39-4">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">这套方法能扩到生产模型吗？</div><div class="card-q-hint">提示：找三个 SAE 的规模，以及 4M 档的死特征比例与活跃数。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>Anthropic 在 Claude 3 Sonnet 的中间层残差流上训练了三个规模的 SAE：摘要写的是 "up to 34 million features"，论文 §1.2 给出三档为 1M / 4M / 34M，并用缩放规律（scaling laws）选超参。痛点是：能不能扩，不看「论文说可以」，要看规模上去后特征还读不读得懂、死特征比例是否失控。</div>
+      <div class="content-section"><p>上一张算清了稀疏的代价；这一张问：<strong>把规模提上去，代价会不会失控？</strong></p><p><strong>因为</strong>特征数从 1M 涨到 34M 是 34 倍，若死特征比例同步上升，可用特征反而可能变少。<strong>所以</strong>要同时看三档的规模、死特征与活跃数——<strong>就像</strong>换更大的仓库：面积翻倍不等于可用面积翻倍，还要看有多少死角。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第四笔账：三档 SAE 的规模与损耗</div>
+        <div class="step"><div class="step-title">Step 1：三档特征数</div>
+          <table><tr><th>档位</th><th>特征数</th><th>相对最小档</th></tr><tr><td>小</td><td>1,000,000</td><td>1×</td></tr><tr><td>中</td><td>4,000,000</td><td>4×</td></tr><tr><td>大</td><td>34,000,000</td><td><strong>34×</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：4÷1 = 4；34÷1 = 34。规模跨度 34 倍，说明「能不能扩」已经被实测覆盖。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：4M 档的可用特征</div>
+          <table><tr><th>项</th><th>数值</th></tr><tr><td>特征总数</td><td>4,000,000</td></tr><tr><td>死特征比例</td><td>约 35%</td></tr><tr><td>死特征数</td><td>1,400,000</td></tr><tr><td>可用特征</td><td><strong>2,600,000</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：4,000,000×0.35 = 1,400,000；4,000,000−1,400,000 = 2,600,000。扩规模确实换来更多可用特征，但有三成多白占。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：规模变大，可读性靠什么守</div>
+          <table><tr><th>守住的条件</th><th>数值</th></tr><tr><td>每 token 活跃特征</td><td>&lt; 300</td></tr><tr><td>L1 系数</td><td>5（§1.2）</td></tr><tr><td>超参选择</td><td>按缩放规律</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：特征数涨 34 倍，活跃数仍压在 300 以下——稀疏度必须随规模同步收紧，否则「特征越多越读不懂」。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：论文自己承认的边界</div>
+          <table><tr><th>结论</th><th>摘要原文</th></tr><tr><td>特征不完整</td><td>our suite of features is incomplete</td></tr><tr><td>缺乏严格评估</td><td>we lack rigorous methods for evaluating whether our features faithfully capture model computations</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：这两句必须和「34M 特征」一起引；只引规模不引边界，就是把论文的限定丢掉。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>有一手读数 → 三档 1M/4M/34M、4M 档 35% 死特征（可用 2.6M）、每 token 活跃 &lt;300、L1=5；没有 → 只记住「34M 特征」这个规模数字，忽略死特征与论文自述的边界。下一张看这些特征能拿来做什么。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','39-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','39-4')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-39-4" class="llm-section"><button class="llm-btn" onclick="startChat('39-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="39-4"><div class="chat-toolbar"><button onclick="copyChat('39-4')">📋 复制对话</button><button onclick="clearChat('39-4')">🗑 清空</button><button onclick="stopLLM('39-4')" id="stop-btn-39-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('39-4')" id="regenerate-btn-39-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="39-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「能不能扩到生产规模」有疑问？比如「35% 死特征算多吗」「为什么活跃数要压到 300 以下」？<br><br>我按 1M/4M/34M 三档算给你看。</div></div><div class="chat-input-row"><textarea data-input="39-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('39-4')}" rows="1" placeholder="例如：4M 档有多少特征真的能用？"></textarea><button onclick="sendLLM('39-4')">发送</button></div></div></div>
+      <div id="tab-qna-39-4" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('39-4')">🔄 换一批</button></div><div class="qna-list" data-qna="39-4"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 5 ============ -->
+  <div class="card" data-card="39-5">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">找到特征能干什么？</div><div class="card-q-hint">提示：想「放大或抑制某个特征，模型行为会怎么变」。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>论文摘要列了三类结果：特征跨语言跨模态（"multilingual and multimodal (generalizing to images despite text-only training)"）、对具体实例与抽象讨论都响应、并且「can be used to steer model behavior in ways consistent with their interpretations」。还点名了若干概念：讽刺、代码错误、欺骗、权力寻求、谄媚、偏见。</div>
+      <div class="content-section"><p>上一张确认规模能扩；这一张问：<strong>找到这些特征，能拿它们做什么？</strong></p><p><strong>因为</strong>一个特征如果能被单独放大或抑制，就等于在残差流（residual stream）的激活上给模型加了一个语义旋钮（拧的是这个特征的激活值）。<strong>就像</strong>调音台：每个推子只控制一路声音，推高「人声」不会动「鼓」。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第五笔账：一个特征的覆盖率与引导效果</div>
+        <div class="step"><div class="step-title">Step 1：一个特征影响多少 token</div>
+          <table><tr><th>项</th><th>数值（示意）</th></tr><tr><td>文档 token 数</td><td>1,000</td></tr><tr><td>该特征触发比例</td><td>8%</td></tr><tr><td>被影响 token</td><td>1,000×8% = <strong>80</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：1,000×0.08 = 80。特征的「管辖范围」是有限的，所以引导一个特征只会改变局部行为，不会重写整段。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：放大与抑制的方向相反</div>
+          <table><tr><th>操作</th><th>效果（示意）</th><th>用途</th></tr><tr><td>放大 2×</td><td>相关概念更常出现</td><td>让模型更「像」该概念</td></tr><tr><td>抑制到 0</td><td>相关概念消失</td><td>消融实验</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：放大 2× 是示意强度，真实强度要扫；但「放大与抑制互为反操作」这一点，让因果检验变成可能。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：跨语言跨模态说明什么</div>
+          <table><tr><th>现象</th><th>含义</th></tr><tr><td>同一特征在中英文都亮</td><td>特征不是「词面」而是「概念」</td></tr><tr><td>纯文本训练却对图像响应</td><td>概念表示可以跨模态迁移</td></tr><tr><td>对抽象讨论也响应</td><td>不只匹配具体实例</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：这三条正是摘要里 multilingual / multimodal / abstract 的原意；引用时不能删掉「在什么上泛化」。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：能引导，就能做安全评估</div>
+          <table><tr><th>特征类别</th><th>可做的实验</th></tr><tr><td>欺骗、谄媚、偏见</td><td>放大后看输出是否变差</td></tr><tr><td>权力寻求</td><td>抑制后看行为是否改变</td></tr><tr><td>代码错误</td><td>定位到具体 bug 类型</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：摘要点名这些特征「causally influence model outputs when manipulated」——这就是「引导即因果证据」的入口。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>有可引导特征 → 每个特征只影响约 8% 的 token（1,000 里 80 个），可以局部放大/抑制，做消融与安全评估；没有 → 只能看输入输出，改不了内部。但「能引导」还不等于「懂回路」，下一张讲边界。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','39-5')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','39-5')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-39-5" class="llm-section"><button class="llm-btn" onclick="startChat('39-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="39-5"><div class="chat-toolbar"><button onclick="copyChat('39-5')">📋 复制对话</button><button onclick="clearChat('39-5')">🗑 清空</button><button onclick="stopLLM('39-5')" id="stop-btn-39-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('39-5')" id="regenerate-btn-39-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="39-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「特征能干什么」有疑问？比如「怎么放大一个特征」「跨语言为什么是同一个特征」？<br><br>我按 8% 覆盖率、1,000 token 的例子算影响范围。</div></div><div class="chat-input-row"><textarea data-input="39-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('39-5')}" rows="1" placeholder="例如：放大一个特征，会让模型说什么？"></textarea><button onclick="sendLLM('39-5')">发送</button></div></div></div>
+      <div id="tab-qna-39-5" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('39-5')">🔄 换一批</button></div><div class="qna-list" data-qna="39-5"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 6 ============ -->
+  <div class="card" data-card="39-6">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">找到了特征，为什么还不能说「我懂了模型」？</div><div class="card-q-hint">提示：想「知道有哪些零件」与「知道它们怎么连」的差别。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>论文摘要自己写了两个限制："our suite of features is incomplete, and we lack rigorous methods for evaluating whether our features faithfully capture model computations." 也就是说：SAE 给的是<strong>特征清单</strong>，不是<strong>因果回路</strong>。痛点是：看到「找到了欺骗特征」就以为「理解了欺骗是怎么产生的」，中间还差一整层。</div>
+      <div class="content-section"><p>上一张把特征用在引导上；这一张问：<strong>能引导，为什么还不能说「懂了」？</strong></p><p><strong>因为</strong>「这个特征参与了这个行为」与「这个特征是行为的充分原因」不是一回事。<strong>所以</strong>要证明因果，必须做干预：关掉它、看输出是否按预期改变，还要排除别的通路补偿。<strong>就像</strong>查电路：灯亮着不等于这根线是电源，得把它拔了再试。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第六笔账：从特征到因果差几层</div>
+        <div class="step"><div class="step-title">Step 1：三层证据</div>
+          <table><tr><th>层级</th><th>要证明什么</th><th>方法</th></tr><tr><td>存在</td><td>这个特征会亮</td><td>看激活</td></tr><tr><td>可解释</td><td>它对应一个概念</td><td>看触发样本</td></tr><tr><td><strong>因果</strong></td><td>它导致这个输出</td><td>干预实验</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：前两层只能说明「相关」，第三层才说明「导致」。大多数「找到了 X 特征」的报道停在前两层。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：干预要排除替代通路</div>
+          <table><tr><th>操作</th><th>观察</th><th>结论强度</th></tr><tr><td>把特征置零</td><td>输出没变</td><td>可能有替代通路</td></tr><tr><td>把特征置零</td><td>输出按预期变</td><td>有因果证据</td></tr><tr><td>把特征放大</td><td>输出反向验证</td><td>更强</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：单个方向置零后没变化，不代表它不重要——模型可能用另一条路补偿。所以「没效果」也要如实记录。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：34M 特征里，验证了多少</div>
+          <table><tr><th>项</th><th>数值</th></tr><tr><td>最大档特征数</td><td>34,000,000</td></tr><tr><td>每 token 活跃</td><td>&lt; 300</td></tr><tr><td>逐个做干预的成本</td><td>每特征至少 1 组实验</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：34M 个特征逐个干预不现实，所以论文用的是「抽样 + 代表性案例」（推断：摘要未描述抽样流程）；这也解释了摘要为什么说 suite is incomplete。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：什么时候可以下结论</div>
+          <table><tr><th>条件</th><th>是否足够</th></tr><tr><td>特征可命名</td><td>不够</td></tr><tr><td>特征可引导</td><td>接近，但仍可能绕过</td></tr><tr><td>干预 + 反事实 + 排除替代</td><td><strong>可以下因果结论</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：三件齐备才叫「理解了这个回路」；缺一件，只能说「找到了一个相关特征」。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有边界意识 → 把 SAE 当「特征清单 + 引导工具」，因果结论另做干预；没有 → 把「找到欺骗特征」当成「解释了欺骗」，在安全评估里过度自信。下一课把 36–39 四课的判据收成一张清单：看到「颠覆 Transformer」的论文，先核哪三件事。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','39-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','39-6')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-39-6" class="llm-section"><button class="llm-btn" onclick="startChat('39-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="39-6"><div class="chat-toolbar"><button onclick="copyChat('39-6')">📋 复制对话</button><button onclick="clearChat('39-6')">🗑 清空</button><button onclick="stopLLM('39-6')" id="stop-btn-39-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('39-6')" id="regenerate-btn-39-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="39-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「边界在哪」有疑问？比如「为什么可解释还不算因果」「干预怎么做」？<br><br>我用存在/可解释/因果三层证据帮你分。</div></div><div class="chat-input-row"><textarea data-input="39-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('39-6')}" rows="1" placeholder="例如：找到了一个特征，能说理解模型了吗？"></textarea><button onclick="sendLLM('39-6')">发送</button></div></div></div>
+      <div id="tab-qna-39-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('39-6')">🔄 换一批</button></div><div class="qna-list" data-qna="39-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <div class="footer-nav">
+    <p style="font-size:14px;">第 39 课完成 · 第六部分「前沿拓展」第五课</p>
+    <a href="#" onclick="switchLesson(38);return false;">← 上一课：模型合并</a>
+    <a href="#" onclick="switchLesson(40);return false;">下一课：前沿判读 →</a>
+  </div></div>

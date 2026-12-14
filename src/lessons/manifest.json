@@ -213,6 +213,36 @@
       "file": "lesson-35.html"
     },
     {
+      "id": 36,
+      "display": 36,
+      "title": "扩散语言模型",
+      "file": "lesson-36.html"
+    },
+    {
+      "id": 37,
+      "display": 37,
+      "title": "状态空间模型",
+      "file": "lesson-37.html"
+    },
+    {
+      "id": 38,
+      "display": 38,
+      "title": "模型合并",
+      "file": "lesson-38.html"
+    },
+    {
+      "id": 39,
+      "display": 39,
+      "title": "机制可解释性",
+      "file": "lesson-39.html"
+    },
+    {
+      "id": 40,
+      "display": 40,
+      "title": "前沿判读",
+      "file": "lesson-40.html"
+    },
+    {
       "id": 41,
       "display": 41,
       "title": "后训练范式地图",

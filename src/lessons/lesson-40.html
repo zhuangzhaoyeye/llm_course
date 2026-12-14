@@ -1,0 +1,213 @@
+<div class="main-container">
+
+
+  <div class="lesson-intro">
+    <h2>第 40 课：前沿判读</h2>
+    <p class="subtitle">36–39 课各讲了一个「想推翻默认假设」的方向：扩散、状态空间、模型合并、稀疏自编码器。这一课不加新方向，只把四课的共同判据收成一张清单——<strong>看到一篇宣称「颠覆 Transformer」的论文，先核哪几件事？</strong>我们沿着「基线 → 快慢口径 → 好坏口径 → 规模外推 → 可复现」推完，最后得到可打勾的五问。</p>
+
+    <div class="lesson-goal">
+      <div class="goal-label">🎯 学完这 6 步你将能够：</div>
+      <div class="goal-text">① 列出新架构论文最常见的三个漏洞，并指出各自该怎么核<br>② 用「同算力 vs 同参数」判断对比是否公平，用「四同」判断速度是否可信<br>③ 用五问清单在十分钟内给出「跟 / 观望 / 不跟」的判断</div>
+    </div>
+
+    <div class="roadmap">
+      <div class="roadmap-title">🗺 本节推理链（6 步逻辑递进：从「跟谁比」到「五问清单」）</div>
+      <div class="roadmap-flow">
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">要判断一个新范式值不值得跟，任务要求先核它在跟谁比：基线有没有调平、比的是什么指标、在多大 <b>token</b> 预算上比——这三件事没核，后面所有结论都不成立。<b class="rn-key">先核基线指标规模</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">既然「<b>先核基线指标规模</b>」，那么「更快」也要核口径：同硬件、同 batch、同精度、含 kernel 实现——<strong>所以</strong>只看理论 <b>FLOPs</b> 的加速比不算数（第 37 课的 5× 是实测吞吐）。<b class="rn-key">快慢要四同口径</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">既然「<b>快慢要四同口径</b>」，那么「更好」还要分清同参数与同算力：每个 <b>token</b> 的训练成本按 C = 6ND 折算，6B×D 与 3B×2D 的算力相同——<strong>所以</strong>同算力比同参数更公平。<b class="rn-key">同算力比同参数公平</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">既然「<b>同算力比同参数公平</b>」，单个规模点的优势仍可能随规模消失——<strong>所以</strong>要看至少 3 个规模 <b>token</b> 预算点的趋势，而不是 1 个点上的最好成绩。<b class="rn-key">至少三个规模点</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">既然「<b>至少三个规模点</b>」，这三个点就得别人也能跑出来，否则趋势只是单方读数：权重（<b>checkpoint</b>）、训练代码、数据/配方三件套缺一不可——<strong>于是</strong>缺一件时，结论只能当方向，谈不上事实。<b class="rn-key">复现要三件套</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">既然「<b>复现要三件套</b>」，就把前面收成五问：基线调平了吗、同算力还是同参数、几个规模点、含 kernel 实测吗、理论 <b>FLOPs</b> 兑现了吗——<strong>所以</strong>五问全过才跟进，缺一问就观望。<b class="rn-key">五问全过才跟</b>。</span></div>
+      </div>
+    </div>
+
+    <div class="meta-tags"><span class="meta-tag">基线公平性</span><span class="meta-tag">同算力口径</span><span class="meta-tag">缩放外推</span><span class="meta-tag">可复现性</span><span class="meta-tag">判读清单</span></div>
+  </div>
+
+  <!-- ============ CARD 1 ============ -->
+  <div class="card" data-card="40-1">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">怎么一眼看出新架构论文的漏洞？</div><div class="card-q-hint">提示：先读实验设置那一节，而不是摘要的结论句。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>新架构论文常见的三类问题在架构研究里被反复讨论：基线没调平（同参数量但训练 token 更少、学习率没扫）、只报困惑度（perplexity，下一个 token 的预测难度）不报下游任务、实验规模太小（常只有 100M–1B）。这三条不是「造假」，而是「结论的适用范围被悄悄放大」。</div>
+      <div class="content-section"><p>这是本课第一问，也是整课的起点：<strong>怎么快速发现「结论撑不住」的地方？</strong></p><p><strong>因为</strong>一个架构的优势必须相对于「同等条件的旧架构」才有意义；条件不平等，优势就可能来自数据或算力。<strong>就像</strong>两个人赛跑，一个穿跑鞋、一个穿拖鞋，赢了也不能说明谁体能好。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第一笔账：三个漏洞各差多少</div>
+        <div class="step"><div class="step-title">Step 1：基线训练量是否对等</div>
+          <table><tr><th>项</th><th>旧架构基线</th><th>新架构</th></tr><tr><td>参数</td><td>1B</td><td>1B</td></tr><tr><td>训练 token</td><td>300B</td><td><strong>600B</strong></td></tr><tr><td>训练算力（6ND）</td><td>1×</td><td><strong>2×</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：算力 C = 6×N×D。N 相同、D 翻倍 → 算力翻倍（600B÷300B = 2）。所以「同参数」不等于「同算力」，优势可能来自多训了一倍数据。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：只报困惑度会漏掉什么</div>
+          <table><tr><th>指标</th><th>新架构</th><th>基线</th><th>差</th></tr><tr><td>困惑度（越低越好）</td><td>8.2</td><td>8.4</td><td>−0.2</td></tr><tr><td>下游准确率</td><td>61.5%</td><td>63.0%</td><td><strong>−1.5pp</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：8.4−8.2 = 0.2；61.5−63.0 = −1.5。困惑度略好、下游反而更差——只报前一行就会得出相反结论。（数值为示意，用来演示「指标选错会反转结论」。）</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：规模太小，优势可能消失</div>
+          <table><tr><th>规模</th><th>新架构相对基线</th><th>能否外推到 70B</th></tr><tr><td>100M</td><td>+4.0%</td><td>不能</td></tr><tr><td>1B</td><td>+1.5%</td><td>不能</td></tr><tr><td>7B</td><td>+0.2%</td><td>仍不能</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：优势从 4.0% 缩到 0.2%，趋势是「随规模递减」；只在 100M 上报喜，就等于把最大优势当成结论。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>核了三条 → 知道优势是「架构带来的」还是「数据/算力带来的」；不核 → 把 2× 训练算力、单一指标、100M 规模的优势，当成「70B 也更强」。下一张把「更快」这一项拆成可核的四同口径。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','40-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','40-1')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-40-1" class="llm-section"><button class="llm-btn" onclick="startChat('40-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="40-1"><div class="chat-toolbar"><button onclick="copyChat('40-1')">📋 复制对话</button><button onclick="clearChat('40-1')">🗑 清空</button><button onclick="stopLLM('40-1')" id="stop-btn-40-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('40-1')" id="regenerate-btn-40-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="40-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「三个漏洞」有疑问？比如「基线怎么算调平」「为什么下游更重要」？<br><br>我用 300B/600B、8.2/8.4、61.5/63.0 三组数字演示给你看。</div></div><div class="chat-input-row"><textarea data-input="40-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('40-1')}" rows="1" placeholder="例如：同参数同数据，就一定公平吗？"></textarea><button onclick="sendLLM('40-1')">发送</button></div></div></div>
+      <div id="tab-qna-40-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('40-1')">🔄 换一批</button></div><div class="qna-list" data-qna="40-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 2 ============ -->
+  <div class="card" data-card="40-2">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">怎么核对「更快」？</div><div class="card-q-hint">提示：一个加速比离开硬件与精度，还剩多少信息？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>速度对比要满足四同：同硬件、同 batch（批大小）、同精度（如 BF16，即 16 位浮点）、含 kernel 实现（真正跑起来的底层算子，而不是理论公式）。第 37 课的 5× 是 Mamba 摘要里的实测推理吞吐，属于「有实现、有测量」的口径；而「理论 FLOPs 少 3 倍」只是纸面推算。</div>
+      <div class="content-section"><p>上一张核了基线，其中就包括「用了多少算力」；这一张把「更快」拆开。</p><p><strong>因为</strong>同一份算法在不同硬件、不同 batch、不同精度下测出来的倍数能差一倍以上。<strong>所以</strong>看到「快 3 倍」先问：四同了吗？<strong>就像</strong>称体重：同一台秤、同一时间、同一双鞋，数字才能比。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第二笔账：四同缺一项，倍数就变</div>
+        <div class="step"><div class="step-title">Step 1：四同清单</div>
+          <table><tr><th>项</th><th>为什么必须同</th><th>不同会怎样</th></tr><tr><td>硬件</td><td>算力与带宽不同</td><td>倍数不可比</td></tr><tr><td>batch</td><td>吞吐随 batch 变</td><td>大 batch 虚高</td></tr><tr><td>精度</td><td>BF16（16 位浮点）/ FP8（8 位浮点）差一倍</td><td>精度换速度</td></tr><tr><td>kernel</td><td>有没有专用实现</td><td>理论快、实测不快</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：四项里最容易漏的是 kernel——很多「理论更快」的架构没有高效实现，实测反而慢。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：理论 3× 到实测 1.4×</div>
+          <table><tr><th>口径</th><th>加速比</th><th>说明</th></tr><tr><td>理论 FLOPs</td><td>3.0×</td><td>只数乘法次数</td></tr><tr><td>含 kernel 实测</td><td><strong>1.4×</strong></td><td>真实吞吐</td></tr><tr><td>差</td><td>3.0÷1.4 ≈ 2.1×</td><td>纸面与实测的落差</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：3.0÷1.4 ≈ 2.14。数值为示意，但落差的方向稳定：没有 kernel 的架构，理论加速比通常兑现不了。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：吞吐、延迟、显存不是一回事</div>
+          <table><tr><th>指标</th><th>单位</th><th>回答的问题</th></tr><tr><td>吞吐</td><td>token/秒</td><td>一台机器每小时能服务多少</td></tr><tr><td>延迟</td><td>毫秒/请求</td><td>一个用户等多久</td></tr><tr><td>显存</td><td>GB</td><td>能放多长的上下文/多大 batch</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：5× 吞吐不等于延迟低 5 倍（第 37 课第 5 卡）；引用时三个指标要分开说。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>四同齐备 → 3.0× 的理论若兑现为 1.4×，你知道真实收益；缺 kernel → 把 3.0× 写进容量规划，实际只能拿到 1.4×，预算直接错一倍。下一张核「更好」：同参数还是同算力？</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','40-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','40-2')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-40-2" class="llm-section"><button class="llm-btn" onclick="startChat('40-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="40-2"><div class="chat-toolbar"><button onclick="copyChat('40-2')">📋 复制对话</button><button onclick="clearChat('40-2')">🗑 清空</button><button onclick="stopLLM('40-2')" id="stop-btn-40-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('40-2')" id="regenerate-btn-40-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="40-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「四同」有疑问？比如「kernel 到底是什么」「batch 大会不会虚高」？<br><br>我用理论 3.0× 与实测 1.4× 的落差讲清。</div></div><div class="chat-input-row"><textarea data-input="40-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('40-2')}" rows="1" placeholder="例如：论文说快 3 倍，我该信吗？"></textarea><button onclick="sendLLM('40-2')">发送</button></div></div></div>
+      <div id="tab-qna-40-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('40-2')">🔄 换一批</button></div><div class="qna-list" data-qna="40-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 3 ============ -->
+  <div class="card" data-card="40-3">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">怎么核对「更好」？</div><div class="card-q-hint">提示：比「谁更聪明」之前，先比「谁花了多少钱训练」。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>模型算力常用 C = 6ND 估算：N 是参数量、D 是训练 token 数、6 是前向 2 + 反向 4 的系数。同参数对比（3B vs 3B）只固定 N；同算力对比还要把 D 算进去。第 37 课 Mamba-3B 匹敌两倍大的 Transformer，就是一个必须先把训练 token 数问清楚的对比。</div>
+      <div class="content-section"><p>上一张核了「更快」；这一张核「更好」——先问：<strong>两者的算力一样吗？</strong></p><p><strong>因为</strong>参数少一半的模型如果多训一倍数据，算力可能完全相同，这时「小模型更强」说明的是效率，而不是「同参数下更强」。<strong>就像</strong>两个人完成同样的工作量：一个工时少但工具贵，一个工时长但工具便宜，只比其中一个都不公平。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第三笔账：6B×D 与 3B×2D 算力相同</div>
+        <div class="step"><div class="step-title">Step 1：用 C = 6ND 算两边的算力</div>
+          <table><tr><th>模型</th><th>N</th><th>D</th><th>C = 6ND</th></tr><tr><td>大模型</td><td>6B</td><td>D</td><td>36B·D</td></tr><tr><td>小模型</td><td>3B</td><td>2D</td><td><strong>36B·D</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：6×6B×D = 36B·D；6×3B×2D = 36B·D。两者算力完全相等——这是「同算力对比」的标准构造。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：同参数对比会得出什么</div>
+          <table><tr><th>对比方式</th><th>固定什么</th><th>能说明</th></tr><tr><td>同参数（3B vs 3B）</td><td>N</td><td>架构本身的优劣</td></tr><tr><td>同算力（3B×2D vs 6B×D）</td><td>C</td><td><strong>每单位算力能买到多少能力</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：生产关心的是「给定预算能买到多少能力」，所以同算力更贴近决策；同参数只回答「架构好不好」。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：Mamba-3B 那句该怎么读</div>
+          <table><tr><th>已知</th><th>未知</th><th>该怎么写</th></tr><tr><td>3B 匹敌 6B（两倍大）</td><td>训练 token 是否相同</td><td>「同规模不输；若 token 相同，则同算力下更优」</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：摘要只说 matches Transformers twice its size，没有说训练 token 数；所以不能直接写成「同算力更优」，要加条件。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：三种结论的强度</div>
+          <table><tr><th>结论</th><th>需要的前提</th><th>强度</th></tr><tr><td>同参数更强</td><td>N、D 都相同</td><td>中</td></tr><tr><td>同算力更强</td><td>C 相同（D 已折算）</td><td><strong>强</strong></td></tr><tr><td>同成本更强</td><td>训练 + 推理总成本相同</td><td>最强，但最难测</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：论文常只给第一种；要拿来做选型，至少要能算出第二种。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>按同算力核 → 你能回答「同样预算谁更强」；只按同参数核 → 可能把「多训一倍数据」的收益算到架构头上。下一张问：就算同算力更强，一个规模点的结论能外推到 70B 吗？</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','40-3')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','40-3')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-40-3" class="llm-section"><button class="llm-btn" onclick="startChat('40-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="40-3"><div class="chat-toolbar"><button onclick="copyChat('40-3')">📋 复制对话</button><button onclick="clearChat('40-3')">🗑 清空</button><button onclick="stopLLM('40-3')" id="stop-btn-40-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('40-3')" id="regenerate-btn-40-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="40-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「同算力 vs 同参数」有疑问？比如「6ND 里的 6 是什么」「Mamba 那句到底怎么读」？<br><br>我用 6B×D 与 3B×2D 把算力算平给你看。</div></div><div class="chat-input-row"><textarea data-input="40-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('40-3')}" rows="1" placeholder="例如：3B 打赢 6B，算不算同算力更优？"></textarea><button onclick="sendLLM('40-3')">发送</button></div></div></div>
+      <div id="tab-qna-40-3" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('40-3')">🔄 换一批</button></div><div class="qna-list" data-qna="40-3"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 4 ============ -->
+  <div class="card" data-card="40-4">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">小规模结论能外推到 70B 吗？</div><div class="card-q-hint">提示：想缩放曲线——小规模的优势会不会随规模消失。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>缩放规律（scaling law）研究的是「规模变大时指标怎么变」，不是「小规模结论自动成立」。第 39 课的 SAE 就是用它来选超参：小规模扫、按规律外推、再校验（arXiv:2605.29358 摘要 "using scaling laws to guide hyperparameter selection"）。痛点是：外推需要多个规模点，单点无法判断趋势。</div>
+      <div class="content-section"><p>上一张把「更好」的口径算平了；这一张问：<strong>就算口径公平，一个规模点够吗？</strong></p><p><strong>因为</strong>优势可能随规模递减（也可能递增），只测一个 <b>token</b> 预算点无法区分。<strong>所以</strong>至少要看三个点，才能判断「差距在扩大还是在收敛」——<strong>就像</strong>只拍一张照片，看不出人是在长高还是在弯腰。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第四笔账：三个规模点才看得出趋势</div>
+        <div class="step"><div class="step-title">Step 1：单点与多点的区别</div>
+          <table><tr><th>规模点</th><th>新架构 − 基线</th><th>能得出的结论</th></tr><tr><td>100M</td><td>+4.0%</td><td>100M 上更好</td></tr><tr><td>1B</td><td>+1.5%</td><td>优势在缩小</td></tr><tr><td>7B</td><td>+0.2%</td><td>接近消失</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：三个点连起来是递减趋势，外推到 70B 很可能归零；只看 100M 的 +4.0% 会得出相反结论。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：为什么单点无法外推</div>
+          <table><tr><th>只测 1 个点</th><th>可能的真实趋势</th></tr><tr><td>+4.0%</td><td>递增 / 持平 / 递减，都可能</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：一个点确定不了一条曲线；至少 3 个点才能拟合方向（这也是第 39 课用缩放规律选超参的前提）。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：外推前要问的两个条件</div>
+          <table><tr><th>条件</th><th>不合格时</th></tr><tr><td>数据配比一致</td><td>差距可能来自数据</td></tr><tr><td>超参按规模调过</td><td>小模型的学习率不适合大模型</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：两条都不满足时，「70B 也更好」只是愿望；满足后仍要实测 1–2 个大点校验。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>有 3 个规模点 → 能看出优势在收敛，判断「不值得为 70B 改架构」；只有 1 个点 → 把 100M 的 +4.0% 当成 70B 的结论，投入方向可能全错。下一张核最后一环：别人能不能复现。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','40-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','40-4')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-40-4" class="llm-section"><button class="llm-btn" onclick="startChat('40-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="40-4"><div class="chat-toolbar"><button onclick="copyChat('40-4')">📋 复制对话</button><button onclick="clearChat('40-4')">🗑 清空</button><button onclick="stopLLM('40-4')" id="stop-btn-40-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('40-4')" id="regenerate-btn-40-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="40-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「能不能外推」有疑问？比如「3 个点怎么选」「为什么小规模优势会消失」？<br><br>我用 100M/1B/7B 的趋势算给你看。</div></div><div class="chat-input-row"><textarea data-input="40-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('40-4')}" rows="1" placeholder="例如：只在 1B 上测过，能说 70B 更强吗？"></textarea><button onclick="sendLLM('40-4')">发送</button></div></div></div>
+      <div id="tab-qna-40-4" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('40-4')">🔄 换一批</button></div><div class="qna-list" data-qna="40-4"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 5 ============ -->
+  <div class="card" data-card="40-5">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">复现门槛是什么？</div><div class="card-q-hint">提示：没有权重和代码，你能验证什么？</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>复现三件套：权重（训练好的参数）、训练代码（含关键 kernel）、数据或配方（数据配比与清洗规则）。LLaDA 摘要给出了项目页与代码，Mamba 的代码在论文正文/仓库里——这类有实现的论文，结论更容易被第三方校验；只给指标不给实现的，只能当方向参考。</div>
+      <div class="content-section"><p>上一张核了规模趋势；这一张核最后一环：<strong>结论别人能不能重跑出来？</strong></p><p><strong>因为</strong>没有权重（checkpoint）就无法验证推理、没有代码就无法验证训练细节、没有数据配方就无法验证「优势不是数据带来的」。<strong>所以</strong>三件套缺一件，结论的可信等级就降一档——<strong>就像</strong>菜谱只给成品照：能看，不能做。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第五笔账：三件套缺一件，剩多少可验证</div>
+        <div class="step"><div class="step-title">Step 1：三件套各能验证什么</div>
+          <table><tr><th>给到</th><th>能验证</th><th>不能验证</th></tr><tr><td>权重</td><td>推理指标</td><td>训练是否可复现</td></tr><tr><td>权重 + 代码</td><td>训练流程</td><td>数据是否同分布</td></tr><tr><td>权重 + 代码 + 数据</td><td>端到端复现</td><td>——</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：每多一件，可验证的范围扩大一层；三件齐备才算「可复现」。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：用组合数看门槛</div>
+          <table><tr><th>件数</th><th>组合</th><th>覆盖</th></tr><tr><td>3 件</td><td>1 种全给</td><td>端到端</td></tr><tr><td>2 件</td><td>3 种缺法</td><td>部分</td></tr><tr><td>1 件</td><td>3 种只给一样</td><td>很少</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：从 3 件里选 2 件有 C(3,2)=3 种；选 1 件有 3 种。缺一件时还有 3 种不同缺口，验证能力各不相同，不能笼统说「部分可复现」。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：开源状态怎么记</div>
+          <table><tr><th>状态</th><th>结论等级</th></tr><tr><td>权重 + 代码 + 数据全开</td><td>可复现（可当事实）</td></tr><tr><td>权重 + 代码，数据未开</td><td>可验证推理与流程</td></tr><tr><td>只给论文指标</td><td>只能当方向</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：把「开源了什么」写进笔记，比写「已开源」有用得多——前者能判断可验证范围。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 核心矛盾</div><p>三件齐备 → 可以自己重跑，结论能进生产决策；只给指标 → 只能当方向，不能当「已验证」。下一张把五问收成一张清单。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','40-5')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','40-5')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-40-5" class="llm-section"><button class="llm-btn" onclick="startChat('40-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="40-5"><div class="chat-toolbar"><button onclick="copyChat('40-5')">📋 复制对话</button><button onclick="clearChat('40-5')">🗑 清空</button><button onclick="stopLLM('40-5')" id="stop-btn-40-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('40-5')" id="regenerate-btn-40-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="40-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「复现门槛」有疑问？比如「只开权重算不算开源」「数据不开为什么不能复现」？<br><br>我用三件套的组合数把可验证范围算给你看。</div></div><div class="chat-input-row"><textarea data-input="40-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('40-5')}" rows="1" placeholder="例如：只放了权重，能复现训练吗？"></textarea><button onclick="sendLLM('40-5')">发送</button></div></div></div>
+      <div id="tab-qna-40-5" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('40-5')">🔄 换一批</button></div><div class="qna-list" data-qna="40-5"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 6 ============ -->
+  <div class="card" data-card="40-6">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">看到一篇「颠覆 Transformer」的论文，我该先核哪几件事？</div><div class="card-q-hint">提示：把前面五张压成五个能打勾的问题。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>这张卡不引入新知识，只把前五张的判断收成可复用流程。它对应第 33 课的五维评审（validity / reliability / provenance 等）在「架构论文」上的具体化：把「可信吗」拆成五个能当场回答的问题。</div>
+      <div class="content-section"><p>上一张核了复现；这一张收口：<strong>把五问压成一张能打勾的表。</strong></p><p><strong>因为</strong>判据不落到清单，就会在「这次先信一下」的例外里慢慢失效。<strong>所以</strong>把每个问题写成「是 / 否 / 不知道」，按勾数决定跟进强度——<strong>就像</strong>登机前的检查单：不靠记性，靠逐项打勾。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第六笔账：五问的勾数与结论</div>
+        <div class="step"><div class="step-title">Step 1：五问清单</div>
+          <table><tr><th>#</th><th>问题</th><th>不合格的信号</th></tr><tr><td>1</td><td>基线调平了吗</td><td>同参数但 token 更少</td></tr><tr><td>2</td><td>同算力还是同参数</td><td>只给同参数</td></tr><tr><td>3</td><td>几个规模点</td><td>只有 1 个</td></tr><tr><td>4</td><td>含 kernel 实测吗</td><td>只有理论 <b>FLOPs</b></td></tr><tr><td>5</td><td>能复现吗</td><td>三件套缺件</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：五问都能用「是 / 否 / 不知道」回答，不需要额外专业知识就能当场填。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：勾数对应三种动作</div>
+          <table><tr><th>勾数</th><th>结论</th><th>动作</th></tr><tr><td>5 / 5</td><td>可跟进</td><td>排小规模复现</td></tr><tr><td>3–4 / 5</td><td>观望</td><td>等第三方复现</td></tr><tr><td>≤2 / 5</td><td>不跟</td><td>只当方向记录</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：5 问 → 6 种勾数（0–5）。3–4 是「有料但没坐实」，最容易被过度解读；把它统一归到「观望」能减少误判。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：把 36–39 课套进清单</div>
+          <table><tr><th>课</th><th>五问里的位置</th><th>它最容易漏的那一问</th></tr><tr><td>36 扩散</td><td>2、4</td><td>同算力（步数 1/5 但计算 15.6×）</td></tr><tr><td>37 SSM</td><td>2、4</td><td>含 kernel 实测（5× 吞吐）</td></tr><tr><td>38 合并</td><td>1、5</td><td>基线（同源底座）</td></tr><tr><td>39 SAE</td><td>3、5</td><td>规模点（1M/4M/34M）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：四课的「最容易漏」各不相同，所以五问必须一起打，不能只挑自己熟的那一问。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：清单用完记什么</div>
+          <table><tr><th>记录项</th><th>例子</th></tr><tr><td>五问的勾</td><td>1 是 / 2 否 / 3 不知道 / 4 是 / 5 否</td></tr><tr><td>缺的那一项</td><td>缺同算力对比</td></tr><tr><td>下一步</td><td>观望，等第三方复现</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：记录「哪一问没过」比记录「结论」更有用——下次同一方向的新论文，可以直接从缺口接着核。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有清单 → 五问 5/5 才跟进，3–4 观望，≤2 只当方向；没有 → 被「颠覆 Transformer」的标题推着走，把方向当事实。第 36–40 课到这里收口：<strong>判断力不是知道更多架构，而是知道该核哪几件事。</strong></p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','40-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','40-6')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-40-6" class="llm-section"><button class="llm-btn" onclick="startChat('40-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="40-6"><div class="chat-toolbar"><button onclick="copyChat('40-6')">📋 复制对话</button><button onclick="clearChat('40-6')">🗑 清空</button><button onclick="stopLLM('40-6')" id="stop-btn-40-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('40-6')" id="regenerate-btn-40-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="40-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「五问清单」有疑问？比如「勾数怎么数」「清单会不会太严」？<br><br>我把 36–39 四课套进清单，演示一遍怎么打勾。</div></div><div class="chat-input-row"><textarea data-input="40-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('40-6')}" rows="1" placeholder="例如：一篇论文勾了 4 个，该跟吗？"></textarea><button onclick="sendLLM('40-6')">发送</button></div></div></div>
+      <div id="tab-qna-40-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('40-6')">🔄 换一批</button></div><div class="qna-list" data-qna="40-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <div class="footer-nav">
+    <p style="font-size:14px;">第 40 课完成 · 第六部分「前沿拓展」收口 · 下一部分：后训练范式</p>
+    <a href="#" onclick="switchLesson(39);return false;">← 上一课：机制可解释性</a>
+    <a href="#" onclick="switchLesson(41);return false;">下一课：后训练范式地图 →</a>
+  </div></div>
