@@ -1,13 +1,13 @@
 # 第一性原理大模型课程
 
 > **读完一个机制，你能不能在白板上用几个数字，从头把它算一遍？**
-> 这套写给**传统算法工程师**的大模型课程，从 Transformer 一路讲到 Agent、后训练范式，再追到 2026 年的决策模型（JEV / Drex）与 Agent 工程范式：**48 门课、288 张卡片**，每张从一个问题出发，用具体数字把机制算清楚。
+> 这套写给**传统算法工程师**的大模型课程，从 Transformer 一路讲到 Agent、后训练范式，再追到 2026 年的决策模型（JEV / Drex）、Agent 工程范式与多模态长上下文：**54 门课、324 张卡片**，每张从一个问题出发，用具体数字把机制算清楚。
 > 既是我自己的学习笔记，也想分享给同样要补大模型知识的人，**欢迎提意见**。
 > **课程会持续追踪前沿热点**：像 JEV、Drex、决策模型这样的新概念一出现，我就把它做成能"自己算一遍"的系统课，让你在这里学到最新的热点知识，而不是读几个月前就过时的二手总结。
 
-> **English:** A 48-lesson Chinese LLM course for algorithm engineers (recsys → Transformer → training/inference engineering → Agents → post-training → frontier models). Every mechanism is worked through by hand with concrete numbers. Single HTML page, no login.
+> **English:** A 54-lesson Chinese LLM course for algorithm engineers (recsys → Transformer → training/inference engineering → Agents → post-training → frontier models → multimodal & long context). Every mechanism is worked through by hand with concrete numbers. Single HTML page, no login.
 >
-> **English pilot:** Build with `python3 scripts/build_en_site.py`; output goes to `site/en/`. Currently 2 of 48 lessons are translated; the rest remain Chinese.
+> **English pilot:** Build with `python3 scripts/build_en_site.py`; output goes to `site/en/`. Currently 2 of 54 lessons are translated; the rest remain Chinese.
 
 **在线阅读：<https://zhuangzhaoyeye.github.io/llm-course/>**（每课一个独立网址、免登录、手机可看）
 
@@ -64,7 +64,7 @@
 
 ## 最近更新（2026-11-30）
 
-- **课程扩到 48 课 / 288 张卡片。** 在原有 35 课基础上，新增「后训练范式」（36–43：奖励模型、RLHF/PPO、DPO 及其变体族、在线与无参考优化、推理强化、选型判据）和「Agent 工程范式」（44–48：Harness 运行时、Rule 规则、Skill 技能、标准生态 MCP/A2A、四种设计哲学与选型）。
+- **课程扩到 54 课 / 324 张卡片。** 在原有 35 课基础上，新增「后训练范式」（36–43：奖励模型、RLHF/PPO、DPO 及其变体族、在线与无参考优化、推理强化、选型判据）、「Agent 工程范式」（44–48：Harness 运行时、Rule 规则、Skill 技能、标准生态 MCP/A2A、四种设计哲学与选型）和「多模态与长上下文」（49–54：多模态为什么难、视觉怎么变成 token、VLM 怎么组装、长上下文为什么难、长上下文怎么跑得动、组合与选型）。
 - **第 1–35 课做过一轮全量纠错。** 89 处事实 / 概念 / 算术问题逐条修完并回写台账，覆盖 AIME24 题量口径、vAttention 读数、离群值格距倍数、MMLU-Pro 提示敏感度等；对应已发布的三平台文章同步更新 11 篇。
 - **每课一个独立网址。** 每课各有独立页面和标题（如 `/lesson-7.html`），正文直接写在 HTML 里，不执行 JS 也能被搜索引擎读到。
 - **站内搜索支持"换个说法也能找到"。** 侧边栏输入一句话即可，同时按关键词（BM25）和语义（Cloudflare Workers AI 的 bge-m3 向量）检索；支持中英互通和错拼。**这句话会发到本站服务器算向量，不保存**，可在页面里一键关闭。
@@ -212,7 +212,7 @@ dist_course.html              单文件构建产物，禁止手改
 - 第 1 课反复做独立盲审，我方自查的**漏检率**第一轮是 29%（盲审 31 条里我漏了 9 条），第二轮是 33%（6 条里漏 2 条）。盲审换一个角度，仍然能查出自查看不见的问题。
 - 盲审本身也会漏，且与生成方常是同族模型，**能发现"认真点就能看见的错"，发现不了"我们都不知道的错"**。
 - 因此从第 49 课起改流程：**先核数字与事实、再写卡片**；术语先建首现表；推理链先画因果图；每部分做两次互相隔离的盲审并比对差集。方法论见 `docs/plans/2026-11-30-error-attribution-and-methodology-v2.md`。
-- 这些流程不只是写进文档：跨课口径一致性已有 12 条可复跑口径与**负向自测**（喂错值必须报警，`node tools/crossscope_check.js --selftest` = 12/12 命中），术语首现也已有可 diff 的基线（`node tools/term_first_use.js`，48 课 69 个首现术语中 18 个裸用 = 26.1%，主要落在课程头部）。
+- 这些流程不只是写进文档：跨课口径一致性已有 12 条可复跑口径与**负向自测**（喂错值必须报警，`node tools/crossscope_check.js --selftest` = 12/12 命中），术语首现也已有可 diff 的基线（`node tools/term_first_use.js`，54 课 72 个首现术语中 21 个裸用 = 29.2%，主要在课程头部）。
 
 所以现在的结论是：**脚本能守住有唯一答案的事（算术、结构、覆盖度），语义和品味判断仍然需要人。**"一键生成"离可用还有距离，这正是我想继续探究的部分。
 

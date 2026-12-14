@@ -64,7 +64,7 @@ dist_course.html             产物：构建生成，禁止手改
 
 **每次课程更新后必须重发最新版（2026-11-01 用户追加，长期有效）**：凡改动了 `src/` 下的课程内容或 shell 并重新构建，收尾时必须 ① 先跑 `python3 scripts/build.py --check` 确认 `dist_course.html` 与源一致；② 把最新 `dist_course.html` 复制到 `~/Downloads/`（命名同上）；③ 在回复里**明确告诉用户**：文件链接、本次更新了什么、与上一份 Downloads 副本的区别。复制前不得跳过 ①，避免把过期产物当最新版发出。
 
-当前进度：**全 48 课、288 张卡片已完成**（八个部分：认知衔接 / 训练范式 / 训练与推理工程 / Agent 工程 / 自主研究 / 前沿拓展 / 后训练范式 / Agent 工程范式），`node tools/gate.js` = OPEN，`content_verify.js --src` PASS 6972 / 0 FAIL / 0 WARN。
+当前进度：**全 54 课、324 张卡片已完成**（九个部分：认知衔接 / 训练范式 / 训练与推理工程 / Agent 工程 / 自主研究 / 前沿拓展 / 后训练范式 / Agent 工程范式 / 多模态与长上下文），`node tools/gate.js` = OPEN，`content_verify.js --src` PASS 7842 / 0 FAIL / 0 WARN。
 
 ## 三、Agent 工作循环（Harness）
 
