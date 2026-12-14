@@ -42,7 +42,7 @@ alwaysApply: true
 node tools/gate.js                   # GATE = OPEN
 node tools/provenance_check.js       # FAIL 0 / WARN 0
 node tools/review_check.js --all     # FAIL 0 / WARN 0
-node tools/claim_audit.js --all      # FAIL 0（未建档课显示 SKIP；54 课应全部已建档）
+node tools/claim_audit.js --all      # FAIL 0（未建档课显示 SKIP；60 课应全部已建档）
 node tools/crossscope_check.js       # FAIL 0（口径冲突 0 条）
 node tools/roadmap_check.js --strict # FAIL 0（推理链结构：节点/箭头/编号/标题声称一致）
 node tools/content_verify.js --src   # FAIL 0 / WARN 0

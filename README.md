@@ -1,13 +1,13 @@
 # 第一性原理大模型课程
 
 > **读完一个机制，你能不能在白板上用几个数字，从头把它算一遍？**
-> 这套写给**传统算法工程师**的大模型课程，从 Transformer 一路讲到 Agent、后训练范式，再追到 2026 年的决策模型（JEV / Drex）、Agent 工程范式与多模态长上下文：**54 门课、324 张卡片**，每张从一个问题出发，用具体数字把机制算清楚。
+> 这套写给**传统算法工程师**的大模型课程，从 Transformer 一路讲到 Agent、后训练范式，再追到 2026 年的决策模型（JEV / Drex）、Agent 工程范式、多模态长上下文与生产系统：**60 门课、360 张卡片**，每张从一个问题出发，用具体数字把机制算清楚。
 > 既是我自己的学习笔记，也想分享给同样要补大模型知识的人，**欢迎提意见**。
 > **课程会持续追踪前沿热点**：像 JEV、Drex、决策模型这样的新概念一出现，我就把它做成能"自己算一遍"的系统课，让你在这里学到最新的热点知识，而不是读几个月前就过时的二手总结。
 
-> **English:** A 54-lesson Chinese LLM course for algorithm engineers (recsys → Transformer → training/inference engineering → Agents → post-training → frontier models → multimodal & long context). Every mechanism is worked through by hand with concrete numbers. Single HTML page, no login.
+> **English:** A 60-lesson Chinese LLM course for algorithm engineers (recsys → Transformer → training/inference engineering → Agents → post-training → frontier models → multimodal & long context → production systems). Every mechanism is worked through by hand with concrete numbers. Single HTML page, no login.
 >
-> **English pilot:** Build with `python3 scripts/build_en_site.py`; output goes to `site/en/`. Currently 2 of 54 lessons are translated; the rest remain Chinese.
+> **English pilot:** Build with `python3 scripts/build_en_site.py`; output goes to `site/en/`. Currently 2 of 60 lessons are translated; the rest remain Chinese.
 
 **在线阅读：<https://zhuangzhaoyeye.github.io/llm-course/>**（每课一个独立网址、免登录、手机可看）
 
@@ -62,9 +62,10 @@
 | 计算走查 | 懂了概念，算不来 | 用最小的真实例子算到底。例如第 21 课：0.95¹⁰ ≈ 0.599，二十步只剩 0.358；第 17 课：4096×4096 的更新有 16,777,216 个数，LoRA（r=8）只学 65,536 个，压缩 256 倍；第 15 课：70B 模型每个 token 的 KV Cache 是 0.3125 MiB，8K 上下文就是 2.5 GiB |
 | 冲突可见 | 记住解法，不知道代价 | 不只讲怎么做，还算不这么做的后果。例如第 17 课：可训练参数压到千分之几，65B 还是训不动，因为 130 GB 的冻结权重还在显存里 |
 
-## 最近更新（2026-11-30）
+## 最近更新（2026-12-14）
 
-- **课程扩到 54 课 / 324 张卡片。** 在原有 35 课基础上，新增「后训练范式」（36–43：奖励模型、RLHF/PPO、DPO 及其变体族、在线与无参考优化、推理强化、选型判据）、「Agent 工程范式」（44–48：Harness 运行时、Rule 规则、Skill 技能、标准生态 MCP/A2A、四种设计哲学与选型）和「多模态与长上下文」（49–54：多模态为什么难、视觉怎么变成 token、VLM 怎么组装、长上下文为什么难、长上下文怎么跑得动、组合与选型）。
+- **新增第十部分「生产系统与产品化」（55–60），课程扩到 60 课 / 360 张卡片。** 主线问题是「一个能跑通的 demo，要过哪几道关才算产品」：服务层与容量估算（Little's Law、TTFT/TPOT、SLO 与错误预算）、三层缓存（前缀缓存、提示缓存回本点、语义缓存阈值）、路由与网关（RouteLLM 读数、当期价目表、降级净账）、两道闸（输入/输出护栏、串行与并行延迟、结构校验重试）、可观测与在线评测（trace 字段、置信区间、回归集）、成本与单位经济学（每请求全成本、LTV/CAC）。每课都经过两路信息隔离盲审，注入 3 处校准错误均 3/3 命中。
+- **课程扩到 54 课 / 324 张卡片（2026-11-30）。** 在原有 35 课基础上，新增「后训练范式」（36–43：奖励模型、RLHF/PPO、DPO 及其变体族、在线与无参考优化、推理强化、选型判据）、「Agent 工程范式」（44–48：Harness 运行时、Rule 规则、Skill 技能、标准生态 MCP/A2A、四种设计哲学与选型）和「多模态与长上下文」（49–54：多模态为什么难、视觉怎么变成 token、VLM 怎么组装、长上下文为什么难、长上下文怎么跑得动、组合与选型）。
 - **第 1–35 课做过一轮全量纠错。** 89 处事实 / 概念 / 算术问题逐条修完并回写台账，覆盖 AIME24 题量口径、vAttention 读数、离群值格距倍数、MMLU-Pro 提示敏感度等；对应已发布的三平台文章同步更新 11 篇。
 - **每课一个独立网址。** 每课各有独立页面和标题（如 `/lesson-7.html`），正文直接写在 HTML 里，不执行 JS 也能被搜索引擎读到。
 - **站内搜索支持"换个说法也能找到"。** 侧边栏输入一句话即可，同时按关键词（BM25）和语义（Cloudflare Workers AI 的 bge-m3 向量）检索；支持中英互通和错拼。**这句话会发到本站服务器算向量，不保存**，可在页面里一键关闭。
