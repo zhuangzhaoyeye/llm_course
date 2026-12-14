@@ -1,0 +1,229 @@
+<div class="main-container">
+
+
+  <div class="lesson-intro">
+    <h2>第 55 课：服务层与容量估算</h2>
+    <p class="subtitle">第 54 课收口在「能塞 ≠ 能用 ≠ 便宜」。这一课换问题：<strong>一个人跑通的 demo，100 个并发一来就超时</strong>。把「上线就崩」拆成三笔可算的账——<strong>并发不是耗时</strong>（Little's Law）、<strong>用户说的"慢"要分段</strong>（TTFT / TPOT）、<strong>承诺要靠错误预算兜底</strong>（SLO）。</p>
+
+    <div class="lesson-goal">
+      <div class="goal-label">🎯 学完这 6 步你将能够：</div>
+      <div class="goal-text">① 用 Little's Law 算出并发需求，说清「单请求 2 秒」为什么撑不住 10 req/s<br>② 把一次请求拆成 TTFT 与 TPOT，定位慢在 prefill 还是 decode<br>③ 写出一条带目标、窗口、判据的 SLO，并算出它的错误预算</div>
+    </div>
+
+    <div class="roadmap">
+      <div class="roadmap-title">🗺 本节推理链（6 步：要变成服务 → 算接得住 → 拆两段 → 盯长尾 → 写承诺 → 用预算兜底）</div>
+      <div class="roadmap-flow">
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">demo 要变成服务，先得回答「同时能接多少」而不是「一次多快」——这是运行时（runtime）的容量账，不是速度账。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">所以接得住只是起点：用户说的「慢」得拆成 <b class="rn-key">TTFT</b>（首 token）与 <b class="rn-key">TPOT</b>（每 token）两段，才知道优化哪边。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">可两段都达标仍会有人骂：99 个 1 s + 1 个 30 s（cache 未预热）平均只有 1.29 s，所以要盯能暴露长尾的 <b class="rn-key">P99</b>。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">因此还要把分位数写成运行时（runtime）能判定的承诺：<b class="rn-key">SLO</b> = 目标值 + 窗口 + 判据。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">SLO 一写，错误预算 = 1 − SLO 就跟着出来：99.9%/30 天 = 43.2 分钟，因此要先写好 error budget policy，花光就冻结发布（runtime 照常）。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">于是三件事收成一张上线清单：容量 20 个槽、延迟两段（token 级）、SLO 与 43.2 分钟预算。</span></div>
+      </div>
+    </div>
+
+    <div class="meta-tags"><span class="meta-tag">Little's Law</span><span class="meta-tag">TTFT</span><span class="meta-tag">TPOT</span><span class="meta-tag">P99</span><span class="meta-tag">SLO</span><span class="meta-tag">错误预算</span></div>
+  </div>
+
+  <!-- ============ CARD 1 ============ -->
+  <div class="card" data-card="55-1">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">demo 一个人跑得很好，为什么 100 个人同时在用就超时了？</div><div class="card-q-hint">提示：先分清「一次多快」和「每秒能接几个」是两个量；再想一个实例同时能处理几个请求。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>Little's Law</strong>（利特尔法则）是排队论里最基础的一条：<strong>L = λW</strong>。John D. C. Little 在 1961 年的论文《A Proof for the Queuing Formula: L = λW》里证明：只要三个均值有限、过程严格平稳（strictly stationary）、到达过程度量可迁（metrically transitive）且均值非零，就有 L = λW（Operations Research 9(3): 383–387）。L = 系统里平均有多少个请求在途，λ = 每秒到达多少（req/s），W = 每个请求平均停留多久（s）。它不要求到达服从泊松分布、也不规定服务时间分布——这正是它能在工程里直接用的原因。在服务运行时（runtime）里，W 取「请求真正占用一个处理槽的时间」；排队等待不算在内，因为排队是容量不够的结果，而不是原因。</div>
+      <div class="content-section"><p>第 54 课收口在「能塞 ≠ 能用 ≠ 便宜」；这一课从最朴素的地方开始：一个人用没问题，100 个人同时在用就超时。</p><p><strong>因为</strong>「单请求 2 秒」回答的是「一个人等多久」，而服务要回答的是「每秒能接几个、同时在途几个」——这是两个量。<strong>就像</strong>只有一个窗口的食堂：你关心「打一份饭要多久」，排队的人关心「窗口每秒能放几个人」，而队伍长度 = 到达速度 × 每个人占窗口的时间。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第一笔账：把一个实例的吞吐算出来</div>
+        <div class="step"><div class="step-title">Step 1：单请求 2 秒 → 单槽每秒做几个</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>单请求停留时间 W</td><td>—</td><td>2 s</td></tr><tr><td>一个处理槽的吞吐</td><td>1 ÷ 2</td><td><strong>0.5 req/s</strong></td></tr><tr><td>一个槽一分钟做完</td><td>0.5 × 60</td><td>30 个</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：1÷2 = 0.5；0.5×60 = 30。「一次多快」能推出来的只有这个数。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：要接住 10 req/s，得有 20 个请求同时在途</div>
+          <table><tr><th>量</th><th>符号</th><th>取值</th></tr><tr><td>到达率</td><td>λ</td><td>10 req/s</td></tr><tr><td>停留时间</td><td>W</td><td>2 s</td></tr><tr><td>在途请求数</td><td>L = λ × W</td><td><strong>20</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：10×2 = 20。要接住每秒 10 个、每个占槽 2 秒，就必须有 20 个请求同时在处理——这是稳态、排队≈0 时的下限，工程上要留余量。「100 个人同时在用」换算成到达率是：每人每 10 秒发一次 → 100÷10 = 10 req/s。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：只有 4 个槽，队列会怎样</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>4 个槽的吞吐</td><td>4 × 0.5</td><td>2 req/s</td></tr><tr><td>每秒积压</td><td>10 − 2</td><td>8 req/s</td></tr><tr><td>一分钟积压</td><td>8 × 60</td><td><strong>480 个</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：10−2 = 8；8×60 = 480。缺口 10÷0.5 = 20 倍；队列每秒涨 8 个，不会自己变短。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：停留时间一变，容量需求跟着变</div>
+          <table><tr><th>W（占槽时间：含检索与护栏）</th><th>L = 10 × W</th><th>场景</th></tr><tr><td>1 s</td><td>10</td><td>纯模型回答</td></tr><tr><td>2 s</td><td><strong>20</strong></td><td>本例</td></tr><tr><td>4 s</td><td>40</td><td>加了检索与护栏</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：10×1 = 10、10×2 = 20、10×4 = 40。停留时间翻倍，并发需求就翻倍——这就是后面加缓存、加护栏都要重算容量的原因。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有容量账 → 10 req/s × 2 s = 20 个并发槽，缺口一眼可见；没有 → 按「单请求 2 秒挺快」去买机器，一个槽只有 0.5 req/s，要 20 个槽才接得住 10 req/s（现在只有 4 个，差 5 倍）。demo 崩不只是模型变慢：即使单请求仍是 2 秒，排队也会把用户的等待拉长——缺的是容量。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','55-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','55-1')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-55-1" class="llm-section"><button class="llm-btn" onclick="startChat('55-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="55-1"><div class="chat-toolbar"><button onclick="copyChat('55-1')">📋 复制对话</button><button onclick="clearChat('55-1')">🗑 清空</button><button onclick="stopLLM('55-1')" id="stop-btn-55-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('55-1')" id="regenerate-btn-55-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="55-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「并发 ≠ 耗时」有疑问？比如「20 个槽要几台机器」「100 人在线等于几个并发」？<br><br>告诉我到达率和单请求耗时，我帮你算缺口。</div></div><div class="chat-input-row"><textarea data-input="55-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('55-1')}" rows="1" placeholder="例如：10 QPS、单请求 2 秒，要多少并发？"></textarea><button onclick="sendLLM('55-1')">发送</button></div></div></div>
+      <div id="tab-qna-55-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('55-1')">🔄 换一批</button></div><div class="qna-list" data-qna="55-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 2 ============ -->
+  <div class="card" data-card="55-2">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">用户说「你这个太慢了」，他到底在说哪一段慢？</div><div class="card-q-hint">提示：把一次流式回答切成「出第一个字之前」和「之后每字之间」两段，两段的瓶颈完全不同。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>推理侧把延迟拆成两个标准量：<strong>TTFT</strong>（time to first token，首 token 延迟）——从请求进来到第一个输出 token 出现，基本由 prefill（一次性把整段输入算一遍）决定；<strong>TPOT</strong>（time per output token，每输出 token 用时）——之后每生成一个 token 的平均耗时，基本由 decode（逐 token 串行生成）决定。vLLM（一个开源推理引擎，第 18 课讲过）的 Benchmark CLI 文档给出官方口径：TPOT = (端到端延迟 − TTFT) ÷ (输出 token 数 − 1)，文档示例 (180 ms − 100 ms) ÷ (5 − 1) = 20 ms/token。</div>
+      <div class="content-section"><p>上一张算完「能接多少」，这一张拆「慢在哪一段」。</p><p><strong>因为</strong>prefill 是把整段输入并行算一遍，能喂满 GPU；decode 是一个 token 一个 token 串行，每步都要读一遍权重与 KV——两段的时间结构不同，混成一个「总时长」就看不出该优化哪边。<strong>就像</strong>等一碗现做的面：「多久端上桌」是一件事，「端上桌之后你吃多快」是另一件事，客人抱怨的可能是其中任何一件。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第二笔账：把 6.8 秒拆成两段</div>
+        <div class="step"><div class="step-title">Step 1：两段各是什么</div>
+          <table><tr><th>指标</th><th>从哪到哪</th><th>本例</th></tr><tr><td>TTFT（首 token）</td><td>请求进来 → 第 1 个 token</td><td>0.8 s</td></tr><tr><td>TPOT（每 token）</td><td>之后相邻 token 的平均间隔</td><td>0.0302 s</td></tr><tr><td>输出长度</td><td>—</td><td>200 token</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">注意：200 个输出 token 之间只有 199 个间隔，因为第 1 个 token 的时刻已经算在 TTFT 里了。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：用官方公式反推 TPOT</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>端到端延迟</td><td>—</td><td>6.8 s</td></tr><tr><td>减掉 TTFT</td><td>6.8 − 0.8</td><td>6.0 s</td></tr><tr><td>除以间隔数</td><td>6.0 ÷ 199</td><td><strong>0.0302 s</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：6.0÷199 ≈ 0.0302。分母是 199 不是 200——这正是 vLLM 文档里「(5−1)」的来源。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：两段各占总时长多少</div>
+          <table><tr><th>段</th><th>耗时</th><th>占比</th></tr><tr><td>TTFT（prefill 主导）</td><td>0.8 s</td><td>11.8%</td></tr><tr><td>decode 总计</td><td>6.0 s</td><td><strong>88.2%</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.8÷6.8 = 11.8%；6.0÷6.8 = 88.2%。这种情况下优化 prefill 最多省 0.8 秒。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：输入变 4 倍，瓶颈换边</div>
+          <table><tr><th>输入长度</th><th>prefill</th><th>总时长</th><th>TTFT 占比</th></tr><tr><td>3,000 token</td><td>0.8 s</td><td>6.8 s</td><td>11.8%</td></tr><tr><td>12,000 token</td><td>3.2 s</td><td>9.2 s</td><td><strong>34.8%</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术（示意：假设 prefill 与输入长度大致线性）：0.8×4 = 3.2；3.2+6.0 = 9.2；3.2÷9.2 = 34.8%。输入变长后该优化 prefill（前缀缓存、少塞检索片段），而不是继续压 decode。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有分段 → 6.8 秒里 6.0 秒在 decode，优化目标明确：缩短输出、提高 TPOT；没有 → 只看到一个「6.8 秒」，很容易去优化只占 11.8% 的 prefill，改完用户几乎无感。同一个「慢」字，两段的解法完全不同。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','55-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','55-2')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-55-2" class="llm-section"><button class="llm-btn" onclick="startChat('55-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="55-2"><div class="chat-toolbar"><button onclick="copyChat('55-2')">📋 复制对话</button><button onclick="clearChat('55-2')">🗑 清空</button><button onclick="stopLLM('55-2')" id="stop-btn-55-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('55-2')" id="regenerate-btn-55-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="55-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「TTFT / TPOT」有疑问？比如「TPOT 为什么除以 n−1」「流式是不是让 TTFT 变小了」？<br><br>给我输入长度、输出长度和两段时间，我帮你算占比。</div></div><div class="chat-input-row"><textarea data-input="55-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('55-2')}" rows="1" placeholder="例如：prefill 0.8 秒、输出 200 token，慢在哪？"></textarea><button onclick="sendLLM('55-2')">发送</button></div></div></div>
+      <div id="tab-qna-55-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('55-2')">🔄 换一批</button></div><div class="qna-list" data-qna="55-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 3 ============ -->
+  <div class="card" data-card="55-3">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">P50 只有 1 秒，为什么还要盯 P99？</div><div class="card-q-hint">提示：想一想「平均」和「中位数」分别会把什么样的请求藏起来。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>P99</strong>（第 99 百分位，按最近秩口径）指把请求按耗时排序后第 ⌈0.99×N⌉ 个请求的耗时：99% 的请求比它快。它不描述最慢的那一个——那要看最大值。Google SRE 书第 6 章《Monitoring Distributed Systems》原文就点过这个坑：一个平均 100 ms、每秒 1,000 请求的服务，1% 的请求很容易要 5 秒；如果你的页面依赖多个这样的后端，「一个后端的 P99 会变成前端的 P50」（the 99th percentile of one backend can easily become the median response of your frontend）。</div>
+      <div class="content-section"><p>上一张把一次请求拆成了两段；这一张换个方向，看同一段延迟在 100 个请求之间怎么分布。</p><p><strong>因为</strong>平均值只描述中心，长尾藏在两端；而用户流失通常不是被平均值决定的，是被他自己那一次体验决定的。<strong>就像</strong>体检报告上的平均血压正常，不代表你没有某天突然飙到危险值——平均值把极值抹平了。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第三笔账：平均值是怎么骗人的</div>
+        <div class="step"><div class="step-title">Step 1：100 个请求的真实分布</div>
+          <table><tr><th>请求数</th><th>耗时</th><th>说明</th></tr><tr><td>95 个</td><td>1 s</td><td>正常路径</td></tr><tr><td>5 个</td><td>30 s</td><td>撞上冷启动（cache 未预热）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">这是一个双峰分布：绝大多数人很快，少数人极慢，中间没有过渡。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：平均值算出来「谁都不像」</div>
+          <table><tr><th>口径</th><th>算式</th><th>结果</th></tr><tr><td>平均</td><td>(95×1 + 5×30) ÷ 100</td><td><strong>2.45 s</strong></td></tr><tr><td>P50（中位数）</td><td>第 50 个请求</td><td>1 s</td></tr><tr><td>P99</td><td>第 99 个请求</td><td>30 s</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：(95+150)÷100 = 2.45。平均 2.45 秒既不是 95% 的人经历的 1 秒，也不是 5% 的人经历的 30 秒——它是一个谁都没经历过的数。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：长尾会影响多少人</div>
+          <table><tr><th>日请求</th><th>落在长尾</th><th>结果</th></tr><tr><td>10,000</td><td>5%</td><td>500 次</td></tr><tr><td>1,000,000</td><td>5%</td><td><strong>50,000 次</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：10,000×5% = 500；1,000,000×5% = 50,000。注意单位是「次」不是「人」：人均多次请求时，受影响人数会少于次数。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：一个请求要问多个服务，长尾会被放大</div>
+          <table><tr><th>依赖的后端数</th><th>全部不撞慢尾</th><th>至少撞一次</th></tr><tr><td>1</td><td>99%</td><td>1%</td></tr><tr><td>5</td><td>0.99⁵ = 95.1%</td><td><strong>4.9%</strong></td></tr><tr><td>10</td><td>0.99¹⁰ = 90.4%</td><td>9.6%</td></tr><tr><td>69</td><td>0.99⁶⁹ ≈ 50.0%</td><td>≈50%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术（换一组假设：每个后端只有 1% 的请求慢）：0.99⁵ = 0.951 → 4.9%；0.99¹⁰ = 0.904 → 9.6%；0.99⁶⁹ ≈ 0.500 → 约一半。要真到「后端 P99 变前端 P50」，需要约 69 个后端；5 个后端只是把 1% 放大到 4.9%。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有分位数 → 平均 2.45 秒会被读成「所有人都等 2.45 秒」，P50=1 s 与 P99=30 s 一起看才知道这是双峰：95% 的人没问题，5% 的人很惨；没有 → 被平均值骗过去：你以为整体「中等偏慢」，实际是绝大多数很快、少数人每天都在流失。长尾不会因为你不看而消失，只会因为你不看而没人修。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','55-3')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','55-3')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-55-3" class="llm-section"><button class="llm-btn" onclick="startChat('55-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="55-3"><div class="chat-toolbar"><button onclick="copyChat('55-3')">📋 复制对话</button><button onclick="clearChat('55-3')">🗑 清空</button><button onclick="stopLLM('55-3')" id="stop-btn-55-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('55-3')" id="regenerate-btn-55-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="55-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「为什么看 P99」有疑问？比如「P99 怎么算」「扇出为什么放大长尾」？<br><br>给我请求数和延迟分布，我帮你算平均与 P99 差多少。</div></div><div class="chat-input-row"><textarea data-input="55-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('55-3')}" rows="1" placeholder="例如：99 个 1 秒、1 个 30 秒，平均多少？"></textarea><button onclick="sendLLM('55-3')">发送</button></div></div></div>
+      <div id="tab-qna-55-3" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('55-3')">🔄 换一批</button></div><div class="qna-list" data-qna="55-3"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 4 ============ -->
+  <div class="card" data-card="55-4">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">「我们要保证可用性」——这句话要写成什么才算数？</div><div class="card-q-hint">提示：试着用「保证可用性」这句话去写验收标准——你会发现有几样东西写不出来。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>SLO</strong>（service level objective，服务等级目标）是「对可靠性的量化目标」。它量的那个原始读数叫 <strong>SLI</strong>（service level indicator，服务等级指标）——就是你实际采集到的成功率、延迟分位数这类数字。Google SRE Workbook 的《Implementing SLOs》一章原文：SLI 的取值范围是 0%–100%，「SLO 是一个目标百分比，而错误预算是 100% 减去 SLO」（the SLO is a target percentage and the error budget is 100% minus the SLO）；它给的例子是：99.9% 成功率、四周内 300 万请求 → 预算 3,000 个错误，一次事故占 1,500 个错误就是花掉 50% 预算。注意：SLO 这个词在第 18 课只作为指标名词出现过一次，这一课第一次把它写成可算的东西；而且判据必须是运行时（runtime）能采集到的量，否则只是一句口号。</div>
+      <div class="content-section"><p>上一张说要看 P99，可是「看到多少算合格」还没有判据；这一张就把判据写成一句能验收的话。</p><p><strong>因为</strong>「保证可用性」既没说目标是多少、也没说按哪段时间算、更没说怎么判定失败——三个要素缺一个，这句话就无法在事故复盘时被引用。<strong>就像</strong>合同里写「尽快交货」等于没写，写「30 天内交付，逾期按天赔付」才可执行。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第四笔账：把承诺换算成分钟</div>
+        <div class="step"><div class="step-title">Step 1：窗口一共多少分钟</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>天数</td><td>—</td><td>30 天</td></tr><tr><td>小时</td><td>30 × 24</td><td>720 h</td></tr><tr><td>分钟</td><td>720 × 60</td><td><strong>43,200 min</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：30×24×60 = 43,200。窗口不写清楚，后面所有数字都无从谈起。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：差的只是 0.09 个百分点，容忍时间却差 10 倍</div>
+          <table><tr><th>SLO</th><th>允许不可用</th><th>算式</th></tr><tr><td>99.9%</td><td><strong>43.2 min</strong></td><td>43,200 × 0.001</td></tr><tr><td>99.99%</td><td>4.32 min</td><td>43,200 × 0.0001</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：43,200×0.001 = 43.2；43,200×0.0001 = 4.32。目标只差 0.09 个百分点，容忍时间差 10 倍。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：摊到每天是多少</div>
+          <table><tr><th>口径</th><th>算式</th><th>结果</th></tr><tr><td>每天可停机</td><td>43.2 ÷ 30</td><td>1.44 min</td></tr><tr><td>折算成秒</td><td>1.44 × 60</td><td>86.4 s</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：43.2÷30 = 1.44 分钟，约 86 秒。一次滚动发布就可能花掉它。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：换成请求口径更贴近服务</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>30 天请求数</td><td>10 × 86,400 × 30</td><td>25,920,000</td></tr><tr><td>允许失败</td><td>× 0.1%</td><td><strong>25,920 个</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：10×86,400×30 = 25,920,000；×0.001 = 25,920。SRE 那个「300 万请求 → 3,000 个错误」是同一算式。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有 SLO 三要素 → 「99.9% / 30 天 / 成功率」立刻变成 43.2 分钟、每天 86 秒；没有 → 「保证可用性」无法验收：不知道算 1 小时还是 1 分钟，也不知道半夜该不该爬起来修。可验收的承诺必须能被算成一个数字。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','55-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','55-4')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-55-4" class="llm-section"><button class="llm-btn" onclick="startChat('55-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="55-4"><div class="chat-toolbar"><button onclick="copyChat('55-4')">📋 复制对话</button><button onclick="clearChat('55-4')">🗑 清空</button><button onclick="stopLLM('55-4')" id="stop-btn-55-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('55-4')" id="regenerate-btn-55-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="55-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「SLO 怎么写成数字」有疑问？比如「99.9% 为什么是 43.2 分钟」「SLA 和 SLO 差在哪」？<br><br>告诉我目标值和窗口，我帮你换算成分钟。</div></div><div class="chat-input-row"><textarea data-input="55-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('55-4')}" rows="1" placeholder="例如：99.9% 一个月允许停多久？"></textarea><button onclick="sendLLM('55-4')">发送</button></div></div></div>
+      <div id="tab-qna-55-4" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('55-4')">🔄 换一批</button></div><div class="qna-list" data-qna="55-4"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 5 ============ -->
+  <div class="card" data-card="55-5">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">错误预算花光了，难道要停止服务吗？</div><div class="card-q-hint">提示：想预算花光后的第二天早上，团队该做什么、又不该做什么。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div><strong>错误预算</strong>（error budget）= 1 − SLO，是「这个窗口里允许你坏多久/坏多少次」的额度（SRE Workbook《Implementing SLOs》：the error budget is 100% minus the SLO）。它的用途是决策闸，不是停服开关：SRE Workbook 写得很清楚——预算耗尽（或接近耗尽）时，要按事先写好的 error budget policy 采取动作，把稳定性恢复回来，常见做法就是冻结功能发布、把人力转向可靠性工作。</div>
+      <div class="content-section"><p>上一张算出了 43.2 分钟的额度；这一张回答「额度快用完时到底该做什么」。</p><p><strong>因为</strong>没有预算时只有两种坏结局：一直不敢发版（把自己锁死），或者一直发到出事（预算早已透支没人知道）。<strong>就像</strong>手机流量套餐：剩 90% 时随便刷，剩 5% 时你会先关掉视频——不是不能用，是先把风险高的用法关掉。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第五笔账：预算还剩多少、还要烧多久</div>
+        <div class="step"><div class="step-title">Step 1：本月已经花了多少</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>30 天预算</td><td>—</td><td>43.2 min</td></tr><tr><td>已用</td><td>—</td><td>38 min</td></tr><tr><td>剩余</td><td>43.2 − 38</td><td><strong>5.2 min</strong></td></tr><tr><td>已花比例</td><td>38 ÷ 43.2</td><td>88.0%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：43.2−38 = 5.2；38÷43.2 = 0.880。只剩 12% 的额度。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：按时间进度，本该花多少</div>
+          <table><tr><th>项</th><th>算式</th><th>结果</th></tr><tr><td>已过天数</td><td>—</td><td>10 天</td></tr><tr><td>应得额度</td><td>43.2 × 10 ÷ 30</td><td>14.4 min</td></tr><tr><td>实际已花</td><td>—</td><td>38 min</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：43.2×10÷30 = 14.4。前 10 天只「挣到」14.4 分钟，却花掉了 38 分钟。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：燃烧速率与耗尽日</div>
+          <table><tr><th>量</th><th>算式</th><th>结果</th></tr><tr><td>燃烧速率</td><td>38 ÷ 14.4</td><td><strong>2.64×</strong></td></tr><tr><td>按此速率撑到</td><td>30 ÷ 2.64</td><td>约 11.4 天</td></tr><tr><td>当月剩下</td><td>30 − 11.4</td><td>约 18.6 天无预算</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：38÷14.4 ≈ 2.64；30÷2.64 ≈ 11.4。2.64 是无量纲倍率，只能乘在 30 天窗口上——拿分钟数直接除倍率会算出错的「16.4 天」。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：按比例决定动作</div>
+          <table><tr><th>已花比例</th><th>动作</th><th>本例</th></tr><tr><td>&lt; 50%</td><td>正常发版</td><td>—</td></tr><tr><td>50%–80%</td><td>谨慎发版，盯告警</td><td>—</td></tr><tr><td>&gt; 80%</td><td><strong>冻结功能发布，只修稳定性</strong></td><td>88.0% ✓</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：88.0% 落在最后一档，动作是冻结发布——服务照常对外，只是不再叠加新风险。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有预算 → 88% 是一张明确的「本周别发版」通知，冻结的是发布而不是服务（运行时 runtime 照常对外）；事先写清 policy，就不用逐次谈判，而是照条款执行；没有 → 要么一直不敢发（创新停滞），要么一直发到出事（预算早透支而无人察觉）。预算是把「可靠性 vs 迭代速度」这笔账提前谈好，而不是事故发生后才吵。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','55-5')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','55-5')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-55-5" class="llm-section"><button class="llm-btn" onclick="startChat('55-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="55-5"><div class="chat-toolbar"><button onclick="copyChat('55-5')">📋 复制对话</button><button onclick="clearChat('55-5')">🗑 清空</button><button onclick="stopLLM('55-5')" id="stop-btn-55-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('55-5')" id="regenerate-btn-55-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="55-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「错误预算怎么用」有疑问？比如「花光了要不要停服」「燃烧速率怎么算」？<br><br>告诉我预算和已用时长，我帮你算还剩多少、该不该冻结发布。</div></div><div class="chat-input-row"><textarea data-input="55-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('55-5')}" rows="1" placeholder="例如：30 天预算 43.2 分钟，已用 38 分钟怎么办？"></textarea><button onclick="sendLLM('55-5')">发送</button></div></div></div>
+      <div id="tab-qna-55-5" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('55-5')">🔄 换一批</button></div><div class="qna-list" data-qna="55-5"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 6 ============ -->
+  <div class="card" data-card="55-6">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">从 demo 跨到「服务」，上线前必须先算清哪些量？</div><div class="card-q-hint">提示：把前五张卡各抽出一条「不知道就会翻车」的量，凑成一张最小的上线清单。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>这一部分的主线是「一个能跑通的 demo，要过哪几道关才算产品」。第 55 课是第一道关——<strong>服务层</strong>。它只回答三个问题：接得住吗（容量）、慢在哪（延迟分段）、承诺兑现了吗（SLO 与错误预算）。后面五课（缓存、路由、护栏、可观测、单位经济）都建立在这三个量之上：缓存改变的是 W 与 TPOT，护栏改变的是 W，路由改变的是单价。</div>
+      <div class="content-section"><p>前面五张卡分别算了容量、两段延迟、分位数、SLO 和错误预算；这一张收口成一张清单。</p><p><strong>因为</strong>这三样各管一件事，缺哪样就有一类问题查不出来：缺容量账机器买少、缺延迟分解优化打偏、缺 SLO 取舍没判据。<strong>就像</strong>开车前看三块表——油量、车速、水温；少看一块车照样能开，但坏的时候你不知道坏在哪。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第六笔账：三样东西各对应哪个数</div>
+        <div class="step"><div class="step-title">Step 1：三个数一览</div>
+          <table><tr><th>要补的</th><th>算出来的数</th><th>回答什么</th></tr><tr><td>容量估算</td><td>10 × 2 = <strong>20 并发槽</strong></td><td>接得住吗</td></tr><tr><td>延迟拆解</td><td>TTFT 0.8 s / TPOT 0.0302 s</td><td>慢在哪段</td></tr><tr><td>SLO 与预算</td><td>99.9%/30 天 = <strong>43.2 min</strong></td><td>承诺兑现了吗</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">三个数用的是同一套输入（10 req/s、输出 200 token），但容量那笔按短请求 W=2 s 估、延迟那笔按长输出端到端 6.8 s 估——真实系统要按各自的请求画像分别算，不能拿一个数套所有场景。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：缺容量账会怎样</div>
+          <table><tr><th>项</th><th>数值</th></tr><tr><td>实际槽数</td><td>4</td></tr><tr><td>需要槽数</td><td>20</td></tr><tr><td>只有需求的</td><td>4 ÷ 20 = 20%</td></tr><tr><td>每分钟积压</td><td><strong>480 个</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：4÷20 = 20%；(10−2)×60 = 480。缺口在平均值上几乎看不出来，只在 P99 和队列长度上炸。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：缺延迟分解会怎样</div>
+          <table><tr><th>优化对象</th><th>可省</th><th>占总时长</th></tr><tr><td>prefill（TTFT）</td><td>最多 0.8 s</td><td>11.8%</td></tr><tr><td>decode（TPOT）</td><td>最多 6.0 s</td><td><strong>88.2%</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.8÷6.8 = 11.8%；6.0÷6.8 = 88.2%。优化错了段，投入全打水漂。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：缺 SLO 会怎样</div>
+          <table><tr><th>情况</th><th>有 SLO</th><th>没有 SLO</th></tr><tr><td>已花 38 / 43.2 分钟</td><td>88%，冻结发布</td><td>「好像有点多？」</td></tr><tr><td>该不该半夜修</td><td>按预算判</td><td>凭感觉</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：预算给了「要不要冒险」一个可引用的数字，避免每次靠嗓门决定。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有这三样 → demo 可以上线，出问题能定位：是接不住（容量）、慢在某段（TTFT/TPOT）、还是预算透支（SLO）。没有 → 上线后只能靠「用户骂了才修」。下一课换问题：既然每次请求都要重算同一段系统提示，这笔钱能不能不付第二遍？</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','55-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','55-6')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-55-6" class="llm-section"><button class="llm-btn" onclick="startChat('55-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="55-6"><div class="chat-toolbar"><button onclick="copyChat('55-6')">📋 复制对话</button><button onclick="clearChat('55-6')">🗑 清空</button><button onclick="stopLLM('55-6')" id="stop-btn-55-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('55-6')" id="regenerate-btn-55-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="55-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「上线清单」有疑问？比如「三个数先算哪个」「小流量也要 SLO 吗」？<br><br>告诉我你的服务规模，我帮你排补齐顺序。</div></div><div class="chat-input-row"><textarea data-input="55-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('55-6')}" rows="1" placeholder="例如：刚上线的小服务，先补什么？"></textarea><button onclick="sendLLM('55-6')">发送</button></div></div></div>
+      <div id="tab-qna-55-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('55-6')">🔄 换一批</button></div><div class="qna-list" data-qna="55-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <div class="footer-nav">
+    <p style="font-size:14px;">第 55 课完成 · 第十部分「生产系统与产品化」第一课</p>
+    <a href="#" onclick="switchLesson(54);return false;">← 上一课：怎么组合与选型</a>
+    <a href="#" onclick="switchLesson(56);return false;">下一课：三层缓存 →</a>
+  </div></div>

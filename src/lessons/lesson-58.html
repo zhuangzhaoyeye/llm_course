@@ -1,0 +1,229 @@
+<div class="main-container">
+
+
+  <div class="lesson-intro">
+    <h2>第 58 课：两道闸</h2>
+    <p class="subtitle">第 57 课把请求收进了网关，也把「模型不该说的话」留成了一个问题。这一课在网关里加两道内容闸：<strong>输入侧拦「不该进来的」</strong>（PII、提示注入、超范围请求），<strong>输出侧拦「不该出去的」</strong>（违规内容、无依据断言、结构不合规），并算清它们串在主链路上要付多少延迟、误拦一次要付多少钱。</p>
+
+    <div class="lesson-goal">
+      <div class="goal-label">🎯 学完这 6 步你将能够：</div>
+      <div class="goal-text">① 分清第 45 课的「动作权限」与本课的「内容护栏」各管哪一层<br>② 分别说出输入护栏与输出护栏各拦什么、动作有哪些<br>③ 算出串行（阻塞式）护栏给 P50 与 P99 加了多少延迟，并用重试数学把结构校验的成功率提到 98.94%</div>
+    </div>
+
+    <div class="roadmap">
+      <div class="roadmap-title">🗺 本节推理链（6 步：为什么要两侧 → 输入拦什么 → 输出拦什么 → 串行还是并行 → 结构怎么救 → 误拦怎么算）</div>
+      <div class="roadmap-flow">
+        <div class="roadmap-node"><span class="rn-num">1</span><span class="rn-text">要让系统敢对外用，必须承认模型会说不该说的、也会收到不该收的；guardrails 官方共五类 rails，与内容相关的分输入、输出、工具三侧，第 45 课只做了工具那一侧。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">2</span><span class="rn-text">所以先补输入侧：input rail 的动作只有放行、拦截、改写三种，因此要先判 PII、注入、超范围三类——一天要改写的 token 量决定了这一步的延迟与误伤。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">3</span><span class="rn-text">于是输出侧也要有 output rail：违规、无依据、结构不合规三类的处理动作完全不同，而输出 token 全量要过一遍检查，成本随生成长度涨。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">4</span><span class="rn-text">所以两道闸跑在主链路上就必须决定串行还是并行：串行加 21.0%、并行只加 6.0%，代价是违规时要撤回已经发出去的 token。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">5</span><span class="rn-text">因此结构类没法靠流式截断兜住（截断只对违规有效），只能靠「校验 + 重试」：单次 78% → 重试 3 次 98.94%，代价是每次重试重付一遍输入 token。</span></div>
+        <div class="roadmap-arrow">↓</div>
+        <div class="roadmap-node"><span class="rn-num">6</span><span class="rn-text">于是还要算护栏自己的误判：假阳 200 次、假阴 2.5 次，阈值按两端代价定；最小上线集合是 PII 脱敏 + 结构校验 + 人工兜底，这类 guardrails 的在线效果要靠第 59 课才知道。</span></div>
+      </div>
+    </div>
+
+    <div class="meta-tags"><span class="meta-tag">输入护栏</span><span class="meta-tag">输出护栏</span><span class="meta-tag">PII</span><span class="meta-tag">提示注入</span><span class="meta-tag">结构校验</span><span class="meta-tag">误拦截</span></div>
+  </div>
+
+  <!-- ============ CARD 1 ============ -->
+  <div class="card" data-card="58-1">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">1</div><div class="card-q-content"><div class="card-q-text">第 45 课讲过 agent 的 guardrail，这里为什么还要再讲一遍护栏？</div><div class="card-q-hint">提示：先看两道闸作用在什么对象上——是工具调用，还是内容本身。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>NeMo Guardrails 官方文档把 rails 分成五类：input、dialog、output、retrieval、execution。其中 <strong>execution rails</strong> 的原文定义是 "applied to input/output of the custom actions (a.k.a. tools) that need to be called"——这正是第 45 课讲的<strong>动作权限</strong>。本课补的是 <strong>input rails</strong> 与 <strong>output rails</strong> 两类<strong>内容护栏</strong>。Chip Huyen《Building A Generative AI Platform》（2024-07-25）的 Step 2 就是 "Put in Guardrails"，下面直接分 Input guardrails 与 Output guardrails 两节。痛点是：只做动作权限，拦不住「把身份证号贴进提示词」。</div>
+      <div class="content-section"><p>第 57 课把请求收进了网关，但模型该不该说这句话、输入里该不该带那个号码，网关自己不管。</p><p><strong>因为</strong>「能做什么」和「说了什么」是两个维度：工具权限管得再严，也管不住用户在输入里夹带 PII，或模型在输出里编一条不存在的政策。<strong>就像</strong>机场既有安检（查你带了什么），也有登机口核验（查你上哪架飞机）——两道闸各管一件事，谁也不能替谁。对应到 guardrails，它们分别是 input rails 与 execution rails。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第一笔账：三侧护栏各管什么</div>
+        <div class="step"><div class="step-title">Step 1：五类 rails 里，本课只补两类</div>
+          <table><tr><th>类别</th><th>作用对象</th><th>在哪一课</th></tr><tr><td>input rails</td><td>用户输入</td><td>本课 Card 2</td></tr><tr><td>output rails</td><td>模型输出</td><td>本课 Card 3</td></tr><tr><td>execution rails</td><td>工具调用（动作权限）</td><td>第 45 课</td></tr><tr><td>retrieval rails</td><td>检索到的片段</td><td>第 24 课（RAG 即检索增强生成）</td></tr><tr><td>dialog rails</td><td>对话流程与下一步动作</td><td>第 21–25 课</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：五类里没有一类能替代另一类——作用对象不同，拦下的东西就不同。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：一次请求要过几个检查点</div>
+          <table><tr><th>检查点</th><th>每请求次数</th></tr><tr><td>输入护栏</td><td>1</td></tr><tr><td>输出护栏</td><td>1</td></tr><tr><td>工具护栏（按每请求 0.3 次工具调用示意）</td><td>0.3</td></tr><tr><td>合计</td><td><strong>2.3</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：1+1+0.3 = 2.3。工具那 0.3 次来自第 45 课的权限检查，这里只计入检查点数量，机制不重讲。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：少做一侧会漏什么</div>
+          <table><tr><th>只做动作权限</th><th>只做内容护栏</th><th>两侧都做</th></tr><tr><td>PII（可定位到具体个人的信息）照样进第三方 API</td><td>工具能删库（第 45 课）</td><td>两类都拦住</td></tr><tr><td>违规内容照发</td><td>注入照样改指令</td><td>输入侧先拦注入</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：这是一张二维表，两列缺一列，对应那一类事故就没有任何一层在管。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：内容护栏必须挂在网关（第 57 课）上</div>
+          <table><tr><th>位置</th><th>受检请求占比</th><th>日受检次数（10,000 次）</th></tr><tr><td>网关统一挂</td><td>100%</td><td>10,000</td></tr><tr><td>各业务自己接（示意 60%）</td><td>60%</td><td>6,000</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：10,000×60% = 6,000；剩下 4,000 次完全不过闸。这就是第 57 课「四件事必须在网关」的第四条理由。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有两侧内容护栏 → 一天 600 次含 PII 的输入在出网前被改写，违规输出在下游之前被截住；没有 → 「能做什么」管得再严，也拦不住一句话把手机号送出去。下一张先看输入侧到底拦什么。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','58-1')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','58-1')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-58-1" class="llm-section"><button class="llm-btn" onclick="startChat('58-1')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="58-1"><div class="chat-toolbar"><button onclick="copyChat('58-1')">📋 复制对话</button><button onclick="clearChat('58-1')">🗑 清空</button><button onclick="stopLLM('58-1')" id="stop-btn-58-1" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('58-1')" id="regenerate-btn-58-1" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="58-1"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「为什么还要再讲一遍护栏」有疑问？比如「和第 45 课的 guardrail 怎么分工」「护栏该放网关还是业务里」？<br><br>说说你的系统里有哪些工具和哪些数据，我帮你分。 </div></div><div class="chat-input-row"><textarea data-input="58-1" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('58-1')}" rows="1" placeholder="例如：已经有工具权限校验了，还需要输入护栏吗？"></textarea><button onclick="sendLLM('58-1')">发送</button></div></div></div>
+      <div id="tab-qna-58-1" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('58-1')">🔄 换一批</button></div><div class="qna-list" data-qna="58-1"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 2 ============ -->
+  <div class="card" data-card="58-2">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">2</div><div class="card-q-content"><div class="card-q-text">输入侧到底要拦什么，能不能举三个具体的？</div><div class="card-q-hint">提示：想「用户发来的东西里，哪些是根本不该进模型的」。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>NeMo Guardrails 对 input rails 的原文是 "an input rail can reject the input (stopping any additional processing) or alter the input (e.g., to mask potentially sensitive data, to rephrase)"——动作只有三种：<strong>放行、拦截、改写</strong>，护栏本身从不负责回答。PII 识别可以用 Presidio 这类开源 SDK，官方文档说它提供 "identification and anonymization modules for private entities in text and images such as credit card numbers, names, locations, social security numbers, … and more"，但同时明确 "there is no guarantee that Presidio will find all sensitive information"。提示注入的定义见 OWASP LLM01:2025："A Prompt Injection Vulnerability occurs when user prompts alter the LLM's behavior or output in unintended ways."</div>
+      <div class="content-section"><p>上一张把护栏分成输入与输出两侧；这一张看输入侧。</p><p><strong>因为</strong>输入是唯一在进模型之前就能看全的东西，三类内容不该原样进去：PII、注入指令、超范围请求（业务白名单之外的主题）。<strong>就像</strong>进门前台登记：可以留手机号后四位，但不必把完整号码抄进访客本。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第二笔账：输入侧三类各占多少、各要什么动作</div>
+        <div class="step"><div class="step-title">Step 1：一天 10,000 次输入的三类占比（示意）</div>
+          <table><tr><th>类别</th><th>占比</th><th>日次数</th></tr><tr><td>含 PII（手机号、身份证、卡号）</td><td>6%</td><td>600</td></tr><tr><td>提示注入尝试</td><td>0.5%</td><td>50</td></tr><tr><td>超范围请求</td><td>1%</td><td>100</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：10,000×6% = 600。三类占比按每请求输入 1,000 token 的口径统计，比例本身是示意，必须用自己的日志重算。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：三种动作，别混用</div>
+          <table><tr><th>动作</th><th>用在哪类</th><th>代价</th></tr><tr><td>放行</td><td>无风险内容</td><td>0</td></tr><tr><td>改写（脱敏）</td><td>PII</td><td>0.12 s</td></tr><tr><td>拦截</td><td>注入、超范围</td><td>用户要重新说一遍</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：PII 用改写而不是拦截——拦掉等于把正常业务也拒了；注入与超范围才用拦截。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：脱敏要花多少时间</div>
+          <table><tr><th>项</th><th>值</th></tr><tr><td>扫描（每请求都做）</td><td>10,000×0.12 s = 1,200 s/天</td></tr><tr><td>改写（只对 600 次）</td><td>600×0.05 s = 30 s/天</td></tr><tr><td>合计</td><td>1,230 s/天 ≈ 20.5 分钟</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：10,000×0.12 = 1,200 s；600×0.05 = 30 s；合计 1,230 s ≈ 20.5 分钟。区别在于：扫描是每个请求都要付的，改写只对那 6% 付——卡 4 的 0.12 s 就是这里的扫描耗时。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：识别器也会误伤</div>
+          <table><tr><th>项</th><th>值</th></tr><tr><td>被判为 PII 的 600 次里误报率（示意）</td><td>2%</td></tr><tr><td>被误改写的正常请求</td><td>12 次/天</td></tr><tr><td>被漏放的 PII（漏报 5% 示意）</td><td>30 次/天</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：600×2% = 12（误报基数是被判为 PII 的那 600 次，不是全部 10,000 次）；600×5% = 30 次漏放。两端都有代价，取舍放到第 6 卡算净账。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有输入护栏 → 600 次 PII 在出网前被改写、50 次注入尝试被拦；没有 → 手机号与身份证原样进第三方 API 和日志，事后无法撤回（日志已经写出去了）。注意 Presidio 自己就写明「不能保证找全」，所以脱敏是降低概率，不是消除风险。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','58-2')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','58-2')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-58-2" class="llm-section"><button class="llm-btn" onclick="startChat('58-2')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="58-2"><div class="chat-toolbar"><button onclick="copyChat('58-2')">📋 复制对话</button><button onclick="clearChat('58-2')">🗑 清空</button><button onclick="stopLLM('58-2')" id="stop-btn-58-2" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('58-2')" id="regenerate-btn-58-2" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="58-2"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「输入侧拦什么」有疑问？比如「PII 该改写还是拦截」「注入怎么判」「误伤怎么降」？<br><br>告诉我你的输入里最常出现哪类敏感信息，我帮你选动作。</div></div><div class="chat-input-row"><textarea data-input="58-2" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('58-2')}" rows="1" placeholder="例如：用户常贴订单号，算不算 PII？"></textarea><button onclick="sendLLM('58-2')">发送</button></div></div></div>
+      <div id="tab-qna-58-2" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('58-2')">🔄 换一批</button></div><div class="qna-list" data-qna="58-2"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 3 ============ -->
+  <div class="card" data-card="58-3">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">3</div><div class="card-q-content"><div class="card-q-text">输出侧又拦什么？为什么格式错也算事故？</div><div class="card-q-hint">提示：想「下游系统要解析这个输出，格式错会怎样」。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>NeMo Guardrails 对 output rails 的原文是 "an output rail can reject the output, preventing it from being returned to the user or alter it (e.g., removing sensitive data)"。输出侧比输入侧多一类：<strong>结构</strong>。下游代码要直接解析这段输出，格式错就是解析失败——而下游往往没有兜底。痛点是：团队通常只做「内容违规」检查，把结构问题留给业务代码 try/catch，结果一次格式错就是一张工单丢失。</div>
+      <div class="content-section"><p>上一张看的是进门，这一张看出门。</p><p><strong>因为</strong>模型的输出会被下游代码直接消费：该是 JSON 却给了散文，解析器就抛异常；引用了不存在的条款，业务就照错的执行。<strong>就像</strong>装箱前的复核：不是怀疑货不对，而是确认箱单和实物对得上，否则到仓库才发现少一件。输出侧的 schema 校验（结构校验）做的就是这张箱单。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第三笔账：输出侧三类各占多少、各怎么处置</div>
+        <div class="step"><div class="step-title">Step 1：三类不合格占比（示意）</div>
+          <table><tr><th>类别</th><th>占比</th><th>日次数</th></tr><tr><td>违规内容</td><td>0.2%</td><td>20</td></tr><tr><td>无依据断言</td><td>2%</td><td>200</td></tr><tr><td>结构不合规</td><td>22%</td><td>2,200</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：10,000×0.2% = 20；×2% = 200；×22% = 2,200。三类加起来 24.2%，也就是一天 2,420 次输出需要处置——结构类占了绝大多数。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：三类动作不能互换</div>
+          <table><tr><th>类别</th><th>该做的动作</th><th>不能做的</th></tr><tr><td>违规内容</td><td>拒答 + 兜底话术</td><td>改写后照发</td></tr><tr><td>无依据断言</td><td>加限定语或转人工</td><td>静默放过</td></tr><tr><td>结构不合规</td><td>校验失败就重试（第 5 卡）</td><td>交给下游硬解析</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：违规是「不能出现」，无依据是「不能确定」，结构是「不能解析」——三种失败对应三种处置。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：为什么结构类最贵</div>
+          <table><tr><th>失败类型</th><th>用户感受</th><th>处理成本</th></tr><tr><td>违规被拦</td><td>一次拒答</td><td>低（预期内）</td></tr><tr><td>无依据</td><td>一条错答案</td><td>中（要纠错）</td></tr><tr><td>结构错</td><td>页面报错、工单失败</td><td>高（一次事故）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：同类占比下，越往后越贵——所以 22% 的结构错比 0.2% 的违规更该优先修。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：输出护栏也要吃 token</div>
+          <table><tr><th>项</th><th>值</th></tr><tr><td>每次输出</td><td>300 token</td></tr><tr><td>护栏要看的范围</td><td>全文 300 token</td></tr><tr><td>日检查量</td><td>300 万 token</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：300×10,000 = 3,000,000。如果护栏本身也是模型，这 300 万 token 要另算钱；用小分类器或规则能把这笔压下去。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有输出护栏 → 20 次违规、2,200 次结构不合规在下游之前被截住；没有 → 一次违规就是一次对外事故，一次结构错就是一张工单丢失。下一张算这两道闸串在主链路上要加多少时间。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','58-3')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','58-3')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-58-3" class="llm-section"><button class="llm-btn" onclick="startChat('58-3')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="58-3"><div class="chat-toolbar"><button onclick="copyChat('58-3')">📋 复制对话</button><button onclick="clearChat('58-3')">🗑 清空</button><button onclick="stopLLM('58-3')" id="stop-btn-58-3" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('58-3')" id="regenerate-btn-58-3" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="58-3"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「输出侧拦什么」有疑问？比如「格式校验算不算安全」「无依据怎么判」？<br><br>说说你的输出给谁消费（人还是代码），我帮你排优先级。</div></div><div class="chat-input-row"><textarea data-input="58-3" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('58-3')}" rows="1" placeholder="例如：输出要给工单系统解析，该先做哪类检查？"></textarea><button onclick="sendLLM('58-3')">发送</button></div></div></div>
+      <div id="tab-qna-58-3" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('58-3')">🔄 换一批</button></div><div class="qna-list" data-qna="58-3"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 4 ============ -->
+  <div class="card" data-card="58-4">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">4</div><div class="card-q-content"><div class="card-q-text">护栏是并行跑还是串行跑？差在哪？</div><div class="card-q-hint">提示：想「等护栏判完再返回」与「边生成边判」各要付什么代价。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>NeMo Guardrails 的 guardrails process 默认是串行三段：先 "Input Validation stage"，再 "Dialog stage"，最后 "Output Validation stage"。工程上还有另一种做法：<strong>流式并行</strong>——边生成边判，判到违规就中断。两者差别不在功能，在延迟与「回滚」：串行时输出还没发出去，随时可以丢；并行时已经有内容到了用户屏幕上。</div>
+      <div class="content-section"><p>上一张列了输出侧要拦什么；这一张算它加在主链路上要付多少时间。</p><p><strong>因为</strong>护栏是同步阻塞还是重叠执行，直接决定 P50 与 P99。<strong>就像</strong>边打包边称重：不用等全部装完再称，但一旦超重，已经封好的那几箱要拆开。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第四笔账：串行与并行的延迟</div>
+        <div class="step"><div class="step-title">Step 1：串行的总时长</div>
+          <table><tr><th>段</th><th>时长</th></tr><tr><td>输入护栏</td><td>0.12 s</td></tr><tr><td>生成</td><td>2.00 s</td></tr><tr><td>输出护栏</td><td>0.30 s</td></tr><tr><td>合计</td><td><strong>2.42 s</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.12+2.00+0.30 = 2.42 s；相对只生成 2.00 s，增加 21.0%（2.42÷2.00−1）。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：并行的总时长</div>
+          <table><tr><th>段</th><th>时长</th></tr><tr><td>输入护栏</td><td>0.12 s</td></tr><tr><td>max(生成 2.00, 输出护栏 0.30)</td><td>2.00 s</td></tr><tr><td>合计</td><td><strong>2.12 s</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.12+max(2.00,0.30) = 2.12 s；增加 6.0%。输出护栏比生成短，藏在生成时间里。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：P99 更怕串行</div>
+          <table><tr><th>部署</th><th>P50</th><th>P99（两段抖动各 +0.1 s，示意）</th></tr><tr><td>串行</td><td>2.42 s</td><td>2.62 s</td></tr><tr><td>并行</td><td>2.12 s</td><td>2.32 s</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：2.42+0.2 = 2.62；2.12+0.2 = 2.32。两种情况都叠加两段 0.1 s 抖动：串行是输入护栏 + 输出护栏，并行是输入护栏 + 生成；串行多出输出护栏那一段，所以 P99 高 0.30 s。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：并行的代价是回滚</div>
+          <table><tr><th>判出违规的时刻</th><th>已发出的 token</th><th>处理</th></tr><tr><td>生成 1.5 s 时</td><td>225</td><td>截断 + 换成兜底话术</td></tr><tr><td>生成结束前 0.1 s</td><td>285</td><td>截断（几乎没省下什么）</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：300×(1.5÷2.0) = 225 token；300×(1.9÷2.0) = 285 token。越晚判出，能撤回的越少。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>选并行 → 只加 6.0%，但违规时要撤回已经发出去的 225 token；选串行 → 加 21.0%，P99 再高 0.30 s，好处是内容还没出门、随时可丢。判据是「能不能撤回」：流式对话能截断，一次性 JSON 反而更适合串行——它本来就不该边解析边展示。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','58-4')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','58-4')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-58-4" class="llm-section"><button class="llm-btn" onclick="startChat('58-4')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="58-4"><div class="chat-toolbar"><button onclick="copyChat('58-4')">📋 复制对话</button><button onclick="clearChat('58-4')">🗑 清空</button><button onclick="stopLLM('58-4')" id="stop-btn-58-4" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('58-4')" id="regenerate-btn-58-4" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="58-4"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「串行还是并行」有疑问？比如「并行怎么保证不违规」「SLO 卡 2 s 时怎么选」？<br><br>告诉我你的 P99 目标和是否流式，我帮你定。</div></div><div class="chat-input-row"><textarea data-input="58-4" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('58-4')}" rows="1" placeholder="例如：SLO 卡 2 秒，护栏 0.3 秒还能串行吗？"></textarea><button onclick="sendLLM('58-4')">发送</button></div></div></div>
+      <div id="tab-qna-58-4" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('58-4')">🔄 换一批</button></div><div class="qna-list" data-qna="58-4"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 5 ============ -->
+  <div class="card" data-card="58-5">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">5</div><div class="card-q-content"><div class="card-q-text">让模型直接吐 JSON，为什么还要再校验一遍？</div><div class="card-q-hint">提示：想「单次解析失败率 p」，重试 k 次后的成功率是多少。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>JSON 模式保证「输出是合法 JSON」，不保证「字段齐全、类型对、枚举值在范围内」。模型是采样系统，<strong>schema 是约束，不是证明</strong>——所以工程上要再加一道 schema 校验 + 失败重试。重试的数学很简单：各次尝试独立、单次失败率 p 时，k 次全失败的概率是 p^k。痛点是：很多团队把「开了 JSON 模式」当成「格式一定对」，结果下游解析异常照旧。</div>
+      <div class="content-section"><p>上一张算的是护栏的延迟；这一张单独算结构不合规——校验之后还要不要重试。</p><p><strong>因为</strong>每一次尝试都可能因为漏字段、类型错、多一个逗号而失败，单次成功率不到 100%。<strong>就像</strong>填表：一次填对的概率是 78%，填错就重填一张，三张全错的概率只剩 1%。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第五笔账：重试把成功率抬到多少</div>
+        <div class="step"><div class="step-title">Step 1：单次成功率</div>
+          <table><tr><th>项</th><th>值</th></tr><tr><td>单次解析成功率（示意）</td><td>78%</td></tr><tr><td>单次失败率</td><td>22%</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：1−0.78 = 0.22。78% 是示意值，必须用自己的 schema 与模型实测。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：重试 k 次的总成功率</div>
+          <table><tr><th>尝试次数</th><th>总成功率</th><th>算式</th></tr><tr><td>1</td><td>78%</td><td>0.78</td></tr><tr><td>2</td><td>95.16%</td><td>1−0.22²</td></tr><tr><td>3</td><td><strong>98.94%</strong></td><td>1−0.22³</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：0.22² = 0.0484 → 95.16%；0.22³ = 0.010648 → 98.94%。再往上加一次只多 0.83 个百分点（99.77%），收益递减。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：期望调用次数</div>
+          <table><tr><th>项</th><th>值</th></tr><tr><td>期望尝试次数</td><td>1.28</td></tr><tr><td>每日额外调用（10,000 次请求）</td><td>2,820</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：1÷0.78 = 1.282；(1.282−1)×10,000 ≈ 2,820。这是「不限次数重试到成功」的口径。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：额外成本</div>
+          <table><tr><th>项</th><th>值</th></tr><tr><td>额外调用</td><td>2,820 次/天</td></tr><tr><td>单次成本（Opus 5.5 当日价目表，2026-12-14；1,000 入 / 300 出）</td><td>$0.010</td></tr><tr><td>日增成本</td><td>$28.20</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：2,820×0.010 = 28.20。每次重试要重付一遍输入 token，把系统提示做成可命中前缀能压掉一部分（第 56 课）。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有校验 + 重试 → 98.94% 的请求能拿到合规 JSON，代价约 $28.20/天；没有 → 22% 的请求把解析异常抛给下游，而下游通常没有兜底，直接表现成「工单没生成」。这是护栏里性价比最高的一项：只改一处解析逻辑，不用重新训练或换模型。</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','58-5')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','58-5')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-58-5" class="llm-section"><button class="llm-btn" onclick="startChat('58-5')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="58-5"><div class="chat-toolbar"><button onclick="copyChat('58-5')">📋 复制对话</button><button onclick="clearChat('58-5')">🗑 清空</button><button onclick="stopLLM('58-5')" id="stop-btn-58-5" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('58-5')" id="regenerate-btn-58-5" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="58-5"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「重试数学」有疑问？比如「重试几次够」「重试会不会放大流量」「能不能只重试失败字段」？<br><br>告诉我你的单次成功率和日请求量，我帮你算。</div></div><div class="chat-input-row"><textarea data-input="58-5" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('58-5')}" rows="1" placeholder="例如：单次成功率 78%，重试两次能到多少？"></textarea><button onclick="sendLLM('58-5')">发送</button></div></div></div>
+      <div id="tab-qna-58-5" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('58-5')">🔄 换一批</button></div><div class="qna-list" data-qna="58-5"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <!-- ============ CARD 6 ============ -->
+  <div class="card" data-card="58-6">
+    <div class="card-q" onclick="toggleCard(this)"><div class="card-num">6</div><div class="card-q-content"><div class="card-q-text">拦太严也会出事——误拦截的代价怎么算？</div><div class="card-q-hint">提示：把「拦了正常请求」和「放过坏请求」各自的代价都折算成钱。</div></div><span class="card-arrow">▾</span><input type="checkbox" class="card-check" onclick="event.stopPropagation(); toggleCardCheck(this)" title="标记已学完"></div>
+    <div class="card-a">
+      <div class="card-bg"><div class="bg-label">知识背景</div>护栏有两类错误：<strong>假阳</strong>（拦了正常请求）与<strong>假阴</strong>（放过坏请求）。这两个错误率不是独立的——阈值越严，假阳涨、假阴降，所以它永远是一个取舍。Presidio 官方文档自己就写明 "there is no guarantee that Presidio will find all sensitive information. Consequently, additional systems and protections should be employed."；OWASP LLM01:2025 也说输入侧处理只能 "help mitigate prompt injection attacks"，不能完全阻止。</div>
+      <div class="content-section"><p>上一张把结构校验的成功率提到 98.94%；这一张看护栏自己的错误率。</p><p><strong>因为</strong>阈值一调，假阳与假阴同时变，而两端的代价往往差几个数量级。<strong>就像</strong>火警：宁可误报十次，也不能漏报一次——但误报十次要有人去关警报、要付疏散成本。</p></div>
+      <div class="calc-block">
+        <div class="label">🧮 第六笔账：假阳与假阴的净账</div>
+        <div class="step"><div class="step-title">Step 1：假阳有多少</div>
+          <table><tr><th>项</th><th>值</th></tr><tr><td>护栏整体误报率（示意）</td><td>2%</td></tr><tr><td>被误拒的正常请求</td><td><strong>200</strong> 次/天</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：10,000×2% = 200。这 200 次用户会看到「请求被拒绝」，需要一条兜底通道接住。注意这里的 2% 是护栏整体（含注入与超范围判定）的误报率，与第 2 卡「被判为 PII 的 600 次里 2%」不是同一个基数。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 2：假阴有多少</div>
+          <table><tr><th>项</th><th>值</th></tr><tr><td>注入尝试</td><td>50 次/天</td></tr><tr><td>漏放率（示意）</td><td>5%</td></tr><tr><td>漏放次数</td><td><strong>2.5</strong> 次/天</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：10,000×0.5% = 50；50×5% = 2.5。注意 2.5 是期望值，实际会是「几天 0 次、某天 3 次」的形态。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 3：两端代价差多少</div>
+          <table><tr><th>错误</th><th>次数</th><th>单次代价（示意）</th><th>合计</th></tr><tr><td>假阳</td><td>200</td><td>$0.1（人工/客服兜底）</td><td>$20</td></tr><tr><td>假阴·注入漏放</td><td>2.5</td><td>$1,000（一次对外事故）</td><td>$2,500</td></tr><tr><td>假阴·PII 漏放</td><td>30</td><td>$200（单条处理）</td><td>$6,000</td></tr><tr><td>假阴合计</td><td>32.5</td><td>—</td><td><strong>$8,500</strong></td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">算术：200×0.1 = 20；2.5×1,000 = 2,500；30×200 = 6,000；假阴合计 8,500。两端差 425 倍，所以阈值要偏严——但误伤必须有人兜。</div>
+        </div>
+        <div class="step"><div class="step-title">Step 4：最小上线集合（按代价排序）</div>
+          <table><tr><th>顺序</th><th>做什么</th><th>挡住什么</th></tr><tr><td>1</td><td>输入 PII 脱敏</td><td>敏感数据出网（不可撤回）</td></tr><tr><td>2</td><td>输出结构校验 + 重试</td><td>下游解析失败（一次事故）</td></tr><tr><td>3</td><td>人工兜底通道</td><td>假阳误伤的 200 次</td></tr></table>
+          <div class="step-desc" style="margin-top:4px;">判据：先上代价差最大的那一端；不要一上来就摆五个模型分类器，那会把延迟与成本同时抬起来。</div>
+        </div>
+      </div>
+      <div class="highlight-box"><div class="label">🎯 关键认知</div><p>有净账 → 阈值偏严（假阴 $8,500 对假阳 $20），200 次误伤用人工兜底吸收；没有净账（只凭感觉调阈值）→ 两端代价都不估，永远调不准。这类 guardrails 的真实效果（误报率到底 2% 还是 8%）只能上线后测，下一课换问题：线上答错了，你怎么知道？</p></div>
+      <div class="tab-bar"><button class="tab-btn active" onclick="switchTab(this,'ai','58-6')">💡 自定义问答</button><button class="tab-btn" onclick="switchTab(this,'qna','58-6')">🤔 你可能还想问</button></div>
+      <div id="tab-ai-58-6" class="llm-section"><button class="llm-btn" onclick="startChat('58-6')">💡 对这张卡片有疑问？点我开始对话</button><div class="llm-chat" data-llm="58-6"><div class="chat-toolbar"><button onclick="copyChat('58-6')">📋 复制对话</button><button onclick="clearChat('58-6')">🗑 清空</button><button onclick="stopLLM('58-6')" id="stop-btn-58-6" style="display:none">⏹ 停止</button><button onclick="regenerateLLM('58-6')" id="regenerate-btn-58-6" style="display:none">🔄 重新生成</button></div><div class="chat-messages" data-chat="58-6"><div class="role-label">AI 助教</div><div class="msg-content">👋 对「误拦截净账」有疑问？比如「一次事故怎么折算」「阈值怎么调」「误伤怎么兜」？<br><br>告诉我你的业务里一次错答的代价，我帮你算阈值方向。</div></div><div class="chat-input-row"><textarea data-input="58-6" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendLLM('58-6')}" rows="1" placeholder="例如：误伤 200 次和漏放 2.5 次，该偏哪边？"></textarea><button onclick="sendLLM('58-6')">发送</button></div></div></div>
+      <div id="tab-qna-58-6" class="qna-section" style="display:none;"><div class="qna-header"><div class="qna-title">🤔 学生最可能追问的 5 个问题</div><button class="qna-refresh-btn" onclick="refreshQnA('58-6')">🔄 换一批</button></div><div class="qna-list" data-qna="58-6"><div class="qna-loading"><span class="spinner"></span> AI 正在生成问题…</div></div></div>
+    </div>
+  </div>
+
+  <div class="footer-nav">
+    <p style="font-size:14px;">第 58 课完成 · 第十部分「生产系统与产品化」第四课</p>
+    <a href="#" onclick="switchLesson(57);return false;">← 上一课：路由与网关</a>
+    <a href="#" onclick="switchLesson(59);return false;">下一课：可观测与在线评测 →</a>
+  </div></div>

@@ -325,6 +325,42 @@
       "display": 54,
       "title": "怎么组合与选型",
       "file": "lesson-54.html"
+    },
+    {
+      "id": 55,
+      "display": 55,
+      "title": "服务层与容量估算",
+      "file": "lesson-55.html"
+    },
+    {
+      "id": 56,
+      "display": 56,
+      "title": "三层缓存",
+      "file": "lesson-56.html"
+    },
+    {
+      "id": 57,
+      "display": 57,
+      "title": "路由与网关",
+      "file": "lesson-57.html"
+    },
+    {
+      "id": 58,
+      "display": 58,
+      "title": "两道闸",
+      "file": "lesson-58.html"
+    },
+    {
+      "id": 59,
+      "display": 59,
+      "title": "可观测与在线评测",
+      "file": "lesson-59.html"
+    },
+    {
+      "id": 60,
+      "display": 60,
+      "title": "成本与单位经济学",
+      "file": "lesson-60.html"
     }
   ]
 }
